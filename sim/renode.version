@@ -1,0 +1,4 @@
+TBD-by-M0-spike-S1
+# Candidates: Renode 1.16.x line, or 1.17.x with the i2c1 model workaround.
+# Reason: upstream issue #1132 (2026-12-13) — stm32f4.repl i2c1 regression in 1.17/1.17.1.
+# This file is the single source of truth for the pinned version; CI and P3 read it.

@@ -1,0 +1,12 @@
+build/
+*.elf
+*.bin
+*.map
+__pycache__/
+.pytest_cache/
+robot_output.xml
+log.html
+report.html
+output/
+*.ulg
+tests/data/downloads/
