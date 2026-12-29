@@ -1,43 +1,94 @@
-# Fidelity spikes (M0, 2027-01-06 – 01-08)
+# Fidelity spikes (M0, run early 2026-12-29)
 
 Purpose: find out what the simulator can be trusted with **before** the design
-hardens around it. Each spike ends in a pass/fail note with evidence. No results
-are recorded here yet — entries marked TBD are genuinely unmeasured.
+hardens around it. Each spike ends in a pass/fail note with evidence. Entries
+marked TBD are genuinely unmeasured.
 
-## S1 — I2C bus + Renode version (the project's first technical risk)
+## S1 — I2C bus + Renode version (the project's first technical risk) — CLOSED 2026-12-29
 
-Known hazards to test:
-- Renode 1.17/1.17.1 issue #1132: `stm32f4.repl` switched i2c1 to an F1-style
-  model; after a 1-byte read, STOP is ignored and transactions run ~9x slow.
-- Unverified external report: older STM32F4_I2C may not call
-  `FinishTransmission()` on STOP, leaving BME280 stuck in its Reading state.
+### Result
 
-Test: 1000x repeated BME280 write→read transactions (incl. chip-ID 1-byte read
-and 8-byte burst read from 0xF7) on each candidate (bus i2c1/i2c2/i2c3 × Renode
-version), watching for stuck registers, "unknown slave" warnings, and
-host/virtual time ratio.
-Decision produced: pinned Renode version (`sim/renode.version`) + chosen bus.
-Result: **TBD (M0)**
+- **Pinned: Renode 1.16.1** (see `sim/renode.version`).
+- **Target platform changed: STM32F407 → STM32F746** (`stm32f746.repl`,
+  Cortex-M7). The F4 I2C controller model is unusable for this project
+  (evidence below); the F7 controller model passes the full stress test.
+- **Bus: i2c1**, BME280 registered as `bme280: I2C.BME280 @ i2c1 0x76`
+  (address written exactly as 0x76 in the .repl).
+- **Stress test PASS**: 1000 iterations × (1-byte chip-ID read from 0xD0 +
+  8-byte burst read from 0xF7), **0 failures**, on Renode 1.16.1 /
+  stm32f746 / STM32F7_I2C. Firmware: `sim/spikes/s1/s1_f7.c`; harness:
+  `sim/spikes/s1/s1_f7.robot` (Robot) — note the console + UART-file-backend
+  run completed in <75 s host time while the Robot terminal-tester run of the
+  same test did not finish in 800 s in this sandbox; use the console harness
+  for long stress runs, Robot for short assertions.
 
-## S2 — Clock tree / SysTick / virtual time
+### Why the F4 platform failed (verified three ways)
 
-Stock F4 Discovery platform drives SysTick at 72 MHz, not a real F407 clock
-tree. Test: confirm the effective tick rate, set `configCPU_CLOCK_HZ` to match,
-record the simulated clock tree here so every later timing number can cite it.
-Also confirm behaviour of `emulation SetGlobalAdvanceImmediately true` for CI.
-Result: **TBD (M0)**
+1. **Source**: `BME280.cs` — after any `Read()`, the sensor model stays in
+   `State.Reading`; in that state `Write()` bytes are *omitted*, and the only
+   way back to `Idle` is `FinishTransmission()`, which the I2C controller
+   must call when a STOP condition ends the transfer.
+2. **Behaviour**: with the 1.16.1 `STM32F4_I2C` controller, the *first*
+   transaction always works (chip ID reads 0x60); every later transaction
+   returns bytes from wherever the sensor's auto-incrementing register
+   pointer had marched to (observed stream: 0x00 …, then 0x69, 0x01 —
+   calibration-area bytes). The sensor is poisoned for the rest of the run.
+3. **Firmware sequences cannot fix it**: four variants were tried against the
+   F4 model — repeated-start vs two-transactions-with-STOP, STOP set before
+   vs after reading DR, and a full I2C peripheral reset (PE off + SWRST +
+   re-init) between transactions. All four poison identically after
+   iteration 1. Conclusion: **1.16.1's STM32F4_I2C never calls
+   `FinishTransmission()`** (or an equivalent slave reset) on STOP, on
+   repeated START, or on controller reset.
 
-## S3 — DMA circular mode probe (time-boxed 2h)
+### Why not Renode 1.17.1
 
-`stm32f4.repl` instantiates two DMA controllers, but circular / double-buffer /
-NDTR-reload / half-transfer interrupt timing are unverified from source.
-Test: minimal circular transfer with HT/TC interrupts; observe NDTR behaviour.
-Design rule: the recorder baseline is interrupt-per-sample + ring buffer and
+- Its `stm32f4.repl` switches **all three** I2C buses to `I2C.STM32F1_I2C`
+  (verified in the shipped .repl files), the model with upstream issue
+  #1132 (STOP after a 1-byte read ignored, ~9x slowdown). The "switch bus"
+  workaround does not exist there.
+- Independently, our bare-metal ELF (UART hello-world) produced **no UART
+  output at all** on 1.17.1 while passing on 1.16.1 — a second, unexplained
+  incompatibility. 1.17.1 is rejected without further investigation; the
+  1.16.1 + F7 combination already satisfies the requirement.
+
+### Platform overlay notes
+
+- Stock `stm32f4.repl` / `stm32f746.repl` run
+  `ApplySVD @https://dl.antmicro.com/...` at load time. In this sandbox the
+  download times out after 5 retries (~75 s) and fails the load under
+  Robot. Our overlay platform files (`sim/platforms/`) are byte-identical
+  copies with **only the ApplySVD line removed** (SVD data only names
+  registers in the debugger; zero functional effect).
+- On the F746 platform, flash is plain `Memory.MappedMemory` — writes behave
+  like RAM. All flash semantics (erase-before-write, program-only-clears-
+  bits, torn writes) are therefore enforced by our `flash_if` simulation
+  backend, exactly as the fault-injection design already assumed.
+
+## S2 — Clock tree / SysTick / virtual time — PARTIAL 2026-12-29
+
+- `stm32f746.repl` sets `systickFrequency: 216000000`. Simulated builds must
+  use `configCPU_CLOCK_HZ = 216000000` and must label every timing number as
+  simulated at that clock.
+- `emulation SetGlobalAdvanceImmediately true` confirmed working for
+  headless runs.
+- **Open**: in the S1 firmware, TIM2 (PSC/ARR/CNT at the usual offsets,
+  APB1 clock enabled) read back 0 elapsed ticks across the whole run. TIM2
+  behaviour on this platform is unverified — resolve during M0/M1 before
+  any timestamp source is chosen. (Firmware timestamps may need SysTick or
+  the RTOS tick instead; decision recorded when tested.)
+
+## S3 — DMA circular mode probe (time-boxed 2h) — NOT YET RUN
+
+`stm32f746.repl` instantiates dma1/dma2 as `DMA.STM32DMA`, but circular /
+double-buffer / NDTR-reload / half-transfer interrupt timing are unverified.
+Design rule (unchanged): the recorder baseline is interrupt + ring buffer and
 does **not** depend on this spike. DMA is adopted only if S3 passes, and then
-as a measured comparison.
-Result: **TBD (M0)**
+as a measured comparison. The functional probe is deferred to the M2 design
+point, where its result would first be used.
+Result: **TBD (deferred, design-independent)**
 
-## Standing limitations (verified from Renode docs/source, 2026-12-28)
+## Standing limitations (verified from Renode docs/source, 2026-12-28/29)
 
 - BME280 model (`I2C.BME280`) exists upstream: chip ID 0x60, calibration and
   burst-read auto-increment are faithful; conversion timing and
@@ -46,5 +97,5 @@ Result: **TBD (M0)**
 - Flash writes are atomic; there is no torn-write or power-cut model and no
   file-backed flash persistence in stock Renode (snapshots only).
 - Not cycle-accurate: virtual time is instruction-count based; no clock drift,
-  no silicon errata, no brownout. ADC/DAC/SDIO are absent from `stm32f4.repl`
-  (read 0 + warning) — this design uses none of them.
+  no silicon errata, no brownout. ADC/DAC/SDIO are absent from the F4/F7 cpu
+  platforms (read 0 + warning) — this design uses none of them.

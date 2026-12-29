@@ -18,7 +18,7 @@ can never brick it. Every claim is backed by a fault-injection test: sensor free
 bus errors, corrupted images, and power cut at defined points during logging and
 during update.
 
-Everything runs on a **simulated STM32F407 (Renode)** — no hardware, yet.
+Everything runs on a **simulated STM32F746 (Renode 1.16.1, pinned)** — no hardware, yet. (The original STM32F407 target was dropped after spike S1 proved Renode's F4 I2C controller model cannot sustain repeated sensor transactions; the full evidence is in `docs/spikes.md`.)
 See the honesty box below for exactly what that does and does not prove.
 
 ## Architecture at a glance

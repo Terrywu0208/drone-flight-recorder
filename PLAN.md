@@ -17,8 +17,8 @@ Every feature must answer which half it serves — (a) data integrity under faul
 ### 1.1 Target board in Renode — DECISION NEEDED (deviation from the original定案 wording)
 - There is **no stock Nucleo-F446RE board in Renode**. Official supported-boards list has STM32F4 Discovery and Nucleo-64 (F103 demo), plus CPU platforms stm32f4 / stm32f412 / stm32f429. A community F446RE project had to ship its own `nucleo_f446re_custom.repl`.
   Source: https://renode.readthedocs.io/en/latest/introduction/supported-boards.html ; https://github.com/prdktntwcklr/renode-example
-- **Plan: primary target = STM32F407 / STM32F4 Discovery, `platforms/boards/stm32f4_discovery-kit.repl`, on `platforms/cpus/stm32f4.repl`** (Cortex-M4, NVIC, 5x USART, 3x I2C, 3x SPI, 2x DMA controllers, flash controller, IWDG, CRC). This is the only F4 target with stock support + working community FreeRTOS examples.
-- Stretch (Phase 1, time-boxed 2h): a thin `nucleo_f446re_custom.repl` overlay on stm32f4.repl so the repo can honestly say "F446RE-shaped". If the overlay fights back, drop it — the resume title says STM32, not F446RE.
+- **Original plan: primary target = STM32F407 / STM32F4 Discovery.** Superseded by spike S1 (2026-12-29, `docs/spikes.md`): 1.16.1's `STM32F4_I2C` controller never calls `FinishTransmission()`, which poisons the BME280 model after the first transaction — proven from source and with four firmware-sequence variants; no driver-side workaround exists.
+- **Current target (from 2026-12-29): STM32F746, `platforms/cpus/stm32f746.repl`** (Cortex-M7) with our no-SVD overlay in `sim/platforms/`. Its `STM32F7_I2C` passed the S1 stress test: 1000x (chip-ID read + 8-byte burst read), 0 failures, Renode 1.16.1 pinned. If the 2027-01-19 gate decides to buy a real board, an F7-class board (Nucleo-F767ZI / STM32F746G-Discovery) keeps hardware aligned with the simulation target.
 - Known missing/unmodelled on stm32f4.repl: ADC/DAC/SDIO/DCMI/WWDG absent (reads 0 + warning — firmware can silently "pass" on wrong data; we use none of these), USB is a tagged stub, FSMC is plain memory.
 
 ### 1.2 BME280 — built-in, good news (verified from source)
@@ -28,11 +28,10 @@ Every feature must answer which half it serves — (a) data integrity under faul
 - Feeding values: set `Temperature` / `Pressure` / `Humidity` properties from Monitor/.resc/IronPython; each set re-encodes raw registers immediately. **No RESD support for BME280** — time-series feeding = scripted property changes over virtual time.
 
 ### 1.3 Known Renode traps (must be spike-tested in W1, before design hardens)
-1. **I2C1 regression, Renode 1.17/1.17.1 (issue #1132, filed 2026-12-13):** stm32f4.repl switched i2c1 to an F1-style model; after a 1-byte read, STOP is ignored (CR1 stuck, RxNE stuck) and transactions run ~9.24s host per 1s virtual. Mitigation: pin Renode 1.16.x, or load the 1.16 STM32F4_I2C model as the i2c1 class, or use i2c2/i2c3. **Decision: pin Renode version in repo + CI; verify which I2C bus is clean in the W1 spike.**
-   Source: https://github.com/renode/renode/issues/1132
-   Related unverified report: older STM32F4_I2C may not call FinishTransmission() on STOP, sticking BME280 in Reading state (AtomVM PR). Smoke test = repeated write->read transactions, 1000x, in W1.
-2. **SysTick = 72 MHz on stock F4 Discovery platform**, not the 16 MHz HSI / 168 MHz PLL of real F407 clock trees. configCPU_CLOCK_HZ must match the .repl, or every timing/jitter number is fiction. We document the simulated clock tree in README and never mix it with real-HW numbers.
-3. **DMA circular mode unverified:** stm32f4.repl instantiates 2 DMA controllers, but circular/double-buffer/NDTR-reload/half-transfer-interrupt timing were NOT verified from source; one long-running project reported no circular mode on an older version. **Design rule: the recorder must work with interrupt-per-sample + ring buffer first (W2 baseline); DMA is a Phase-1 optimisation adopted only if the spike proves circular + HT/TC interrupts behave.**
+1. **I2C model traps — RESOLVED by spike S1 (2026-12-29, full evidence in `docs/spikes.md`):** (a) Renode 1.17/1.17.1's stm32f4.repl moves all I2C buses to the F1-style model of issue #1132 — rejected, along with the whole 1.17.1 line (our test ELF also produced no UART output there). (b) The "unverified report" is now **verified**: 1.16.1's STM32F4_I2C never calls `FinishTransmission()` on STOP, sticking BME280 in its Reading state after the first transaction; four firmware sequences all fail identically. **Decision: pin Renode 1.16.1; target STM32F746 (STM32F7_I2C), which passed 1000x stress with 0 failures.**
+   Sources: https://github.com/renode/renode/issues/1132 ; `docs/spikes.md` S1.
+2. **SysTick on the F746 platform = 216 MHz** per `stm32f746.repl` (`systickFrequency: 216000000`). configCPU_CLOCK_HZ must match the .repl, or every timing/jitter number is fiction. We document the simulated clock tree in README and never mix it with real-HW numbers. (The F4 Discovery figure was 72 MHz; superseded with the platform.)
+3. **DMA circular mode unverified:** stm32f746.repl instantiates dma1/dma2 as `DMA.STM32DMA`, but circular/double-buffer/NDTR-reload/half-transfer-interrupt timing are unverified. **Design rule: the recorder must work with interrupt + ring buffer first (baseline); DMA is adopted only if spike S3 proves circular + HT/TC interrupts behave. S3 deferred to the M2 design point.**
 4. **Flash writes are atomic in Renode — there is NO torn-write / power-cut model, and no file-backed flash persistence in stock Renode** (only whole-emulation Save/Load snapshots). See section 5 for how the plan stays honest about this.
 5. **Not cycle-accurate:** virtual time is instruction-count based (default 100 MIPS quanta), no pipeline/cache modelling, no clock drift, no silicon errata, no brownout. All timing results are labelled "simulated, Renode virtual time".
 6. NVIC/PendSV/SysTick/UART IRQ/IWDG reset are demonstrated working with FreeRTOS by two community projects (FreeRTOS V11.1.0 and V11.3.1 on F4 Discovery / F407VG). No official Antmicro FreeRTOS demo exists — do not cite one.
@@ -85,10 +84,10 @@ BME280 --I2C--> sensor_task --ring--> logger_task --flash_if--> flash_log (circu
 health_task watches sensor_task heartbeat + sample variance; faults -> fault record -> same flash_log.
 UART console: telemetry out, log_dump out, OTA in (mutually exclusive modes, explicit command switch).
 
-### 2.3 Flash layout (simulated STM32F407: 1 MB flash, sector map per RM0090)
-- Sector 0-1: bootloader (fixed, never self-updated in this project)
-- Slot A / Slot B: application images (header + image), sized equally from remaining space
-- Log region: dedicated sectors at the end, circular; log never shares a sector with code slots
+### 2.3 Flash layout (simulated STM32F746: 1 MB flash, sector map per RM0410; full detail in `docs/flash-layout.md`)
+- Sector 0: bootloader 32 KB (fixed, never self-updated in this project); sectors 1/2: boot config A/B (32 KB each, ping-pong); sector 3 reserved
+- Slot A: sectors 4-5 (384 KB); Slot B: sector 6 (256 KB) — usable image size capped at 256 KB so one linker layout serves both
+- Log region: sector 7 (256 KB) at the end, circular; log never shares a sector with code slots
 - Boot config: two redundant config pages (ping-pong with generation counter + CRC) — the single source of truth for active slot / pending slot / boot count; a torn config write must lose to the older valid copy (this is where torn-write honesty is enforced in OUR code, tested against the fault-injecting flash backend)
 
 ## 3. Milestones (Terry <= 3h/day; estimates in Terry-hours)
@@ -96,10 +95,10 @@ UART console: telemetry out, log_dump out, OTA in (mutually exclusive modes, exp
 ### Phase 0 — Trial (2027-01-06 – 01-19, <= 42h total) — the go/no-go phase
 
 **M0 Environment + spikes (Jan 6-8, ~8h)**
-- Renode pinned install, F4 Discovery .repl boots a hello-world ELF, UART analyzer + Robot smoke test green.
-- Spike S1 (I2C): 1000x repeated BME280 write->read on each candidate bus/version combo; pick the clean combo, document it.
-- Spike S2 (clock): confirm SysTick/virtual-time behaviour; record the simulated clock tree.
-- Spike S3 (DMA, time-boxed 2h): circular mode + HT/TC interrupt probe. Result is a yes/no note, not code the design depends on.
+- Renode pinned install, target .repl boots a hello-world ELF, UART analyzer + Robot smoke test green. **[Agent-side done early, 2026-12-29: Renode 1.16.1 pinned, hello + stress ELFs green on the F746 platform.]**
+- Spike S1 (I2C): 1000x repeated BME280 write->read on each candidate bus/version combo; pick the clean combo, document it. **[DONE 2026-12-29: F4 controller model disqualified (FinishTransmission), F7 passes 1000x/0 fails; target moved to STM32F746 — `docs/spikes.md`.]**
+- Spike S2 (clock): confirm SysTick/virtual-time behaviour; record the simulated clock tree. **[PARTIAL: SysTick 216 MHz recorded; TIM2 not advancing on this platform is an open item.]**
+- Spike S3 (DMA, time-boxed 2h): circular mode + HT/TC interrupt probe. Result is a yes/no note, not code the design depends on. **[Deferred to M2 design point by manager decision 2026-12-29.]**
 - Daily 30-min Embedded C drills run inside this phase (volatile, bit ops, struct padding, ring buffer) — drills produce the ring_buffer module, not throwaway exercises.
 - Acceptance: spikes written up in `docs/spikes.md` with pass/fail evidence; hello + BME280 chip-ID read over UART.
 
@@ -212,14 +211,14 @@ as ground truth.
 - P3 interface (reserved now, built in P3): CI is callable headlessly (`make ci` = same steps locally), test results emitted as JUnit XML + a `results.json` summary, fault suite runnable as a standalone target (`make faults`), Renode version + tool versions pinned in one file P3's runner can read. Self-hosted runner arrives with P3; nothing in P1's CI may depend on Terry's laptop.
 
 ## 8. Risks & open questions
-1. I2C model instability across Renode versions (#1132 + F4 STOP report) — mitigated by pinning + W1 spike; residual risk: forced upgrade breaks bus, fallback is i2c2/3 or the 1.16 model swap.
+1. I2C model instability — **closed by S1** (pin 1.16.1 + F746/F7 controller). Residual risk: a forced future Renode upgrade could regress STM32F7_I2C; the S1 stress test in `sim/spikes/s1/` is the regression gate for any version change.
 2. DMA circular mode may not behave — design does not depend on it (2.2 baseline is interrupt-driven); DMA becomes a measured comparison, not a load-bearing wall.
 3. BME280 model lacks conversion timing/status — driver uses fixed delays per datasheet; noted in tradeoffs.md; do not claim timing fidelity.
 4. GenericSpiFlash page-boundary divergence (issue #1190) — only matters if an external SPI flash is added; current design uses internal flash, and adding SPI flash is out of scope unless M3 finishes early.
 5. Telemetry scope creep: a full C MAVLink encoder could eat M5. Default: telemetry_task emits framed records; the Python monitor speaks real MAVLink to PX4 and ULog to files. A minimal C MAVLink subset (HEARTBEAT + a few messages) is stretch-only.
 6. Virtual-time jitter numbers will be challenged in interviews — mitigation is method transparency (clock tree, quanta, AdvanceImmediately setting all documented), not bigger claims.
 7. Terry's <=3h/day competes with the AI Infra main line and coursework — Phase 1 has explicit cut order (7.3/C-MAVLink first, then SITL CI job, never M3/M4 depth).
-8. Open question for central chat: keep "STM32F407 Discovery" as the named target in the resume title line, or spend the 2h overlay to name F446RE? Recommendation: F407 — it is what actually runs; honesty box already explains the board decision defers to Jan 19.
+8. Target naming — **resolved by S1 evidence (2026-12-29)**: the named target is STM32F746, because it is what actually runs (the F407/F446RE question is moot — the F4 I2C model cannot run this project at all). The F446RE overlay idea is dropped. If the Jan 19 gate buys a board, buy F7-class to stay aligned.
 
 ## 9. Resume-bullet mapping (from sim-plan section 4; [X] filled only from docs/measurements)
 - Bullet 1 (hand-written BME280 I2C driver, bus-trace verified) <- M1 + Renode I2C transaction logs as the simulated bus trace.

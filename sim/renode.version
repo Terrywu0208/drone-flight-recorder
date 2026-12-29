@@ -1,4 +1,8 @@
-TBD-by-M0-spike-S1
-# Candidates: Renode 1.16.x line, or 1.17.x with the i2c1 model workaround.
-# Reason: upstream issue #1132 (2026-12-13) — stm32f4.repl i2c1 regression in 1.17/1.17.1.
+1.16.1
+# Pinned by spike S1 (closed 2026-12-29, see docs/spikes.md).
+# 1.17/1.17.1 rejected: stm32f4.repl moves all I2C buses to the STM32F1_I2C
+# model (upstream issue #1132) and our test ELF produced no UART output there.
+# 1.16.1's STM32F4_I2C never calls FinishTransmission() and poisons the BME280
+# model after the first transaction, so the target platform is STM32F746
+# (STM32F7_I2C), which passed 1000x (ID read + burst read) with 0 failures.
 # This file is the single source of truth for the pinned version; CI and P3 read it.

@@ -3,13 +3,18 @@
 One entry per decision: what was chosen, what it cost, what would change the
 decision. Filled in as decisions are actually made — no retroactive fiction.
 
-## T1 — Target board in simulation: STM32F407 Discovery, not Nucleo-F446RE
-Renode has no stock F446RE board (a custom `.repl` overlay is required), while
-the F4 Discovery platform is stock and FreeRTOS-proven by community projects.
-Cost: the simulated board is not the board a later hardware phase would most
-likely buy; the Jan 19 gate must align any purchase with the simulation target
-or accept a port. A 2h time-boxed F446 overlay remains a stretch item.
-Resume wording says "STM32" only, which is true for both.
+## T1 — Target board in simulation: STM32F746 (superseded twice, evidence-driven)
+Originally STM32F407 Discovery (Renode has no stock F446RE board; the F4
+Discovery platform is stock). Spike S1 (2026-12-29) then proved the F4 I2C
+controller model cannot sustain repeated BME280 transactions at all
+(`FinishTransmission` never called; sensor model poisons after transaction
+#1 — see `docs/spikes.md`), so the target moved to **STM32F746**, whose
+STM32F7_I2C passed the 1000x stress test on the pinned Renode 1.16.1.
+Cost: Cortex-M7 target instead of the more common M4, and the F746 flash
+sector map is uneven (handled in `docs/flash-layout.md`). Benefit beyond
+"it works": if the Jan 19 gate buys a board, F7-class hardware
+(Nucleo-F767ZI / STM32F746G-Discovery) stays aligned with the simulation.
+Resume wording says "STM32" only, which remains true.
 
 ## T2 — Sampling baseline: interrupt + ring buffer, not DMA
 DMA circular-mode fidelity in Renode is unverified (spike S3). The baseline

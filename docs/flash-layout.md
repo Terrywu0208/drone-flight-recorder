@@ -1,22 +1,35 @@
-# Flash layout — simulated STM32F407 (1 MB, sector map per RM0090)
+# Flash layout — simulated STM32F746 (1 MB, sector map per RM0410)
+
+Updated 2026-12-29: target platform moved from STM32F407 to STM32F746 after
+spike S1 (see `docs/spikes.md`). F746 1 MB flash has 8 sectors:
+S0–S3 = 32 KB, S4 = 128 KB, S5–S7 = 256 KB.
 
 | Region | Sectors | Address range | Size | Written by |
 |---|---|---|---|---|
-| Bootloader | 0–1 | 0x08000000 – 0x08007FFF | 32 KB | factory/load only, never self-updated |
-| Boot config A | 2 | 0x08008000 – 0x0800BFFF | 16 KB | bootloader / ota_agent (ping-pong) |
-| Boot config B | 3 | 0x0800C000 – 0x0800FFFF | 16 KB | bootloader / ota_agent (ping-pong) |
-| Reserved | 4 | 0x08010000 – 0x0801FFFF | 64 KB | unused in trial; reserved for a future recovery image |
-| Slot A | 5–6 | 0x08020000 – 0x0805FFFF | 256 KB | OTA (when inactive) |
-| Slot B | 7–8 | 0x08060000 – 0x0809FFFF | 256 KB | OTA (when inactive) |
-| Log region | 9–11 | 0x080A0000 – 0x080FFFFF | 384 KB | flash_log only |
+| Bootloader | 0 | 0x08000000 – 0x08007FFF | 32 KB | factory/load only, never self-updated |
+| Boot config A | 1 | 0x08008000 – 0x0800FFFF | 32 KB | bootloader / ota_agent (ping-pong) |
+| Boot config B | 2 | 0x08010000 – 0x08017FFF | 32 KB | bootloader / ota_agent (ping-pong) |
+| Reserved | 3 | 0x08018000 – 0x0801FFFF | 32 KB | unused in trial; spare config/recovery space |
+| Slot A | 4–5 | 0x08020000 – 0x0807FFFF | 384 KB | OTA (when inactive) |
+| Slot B | 6 | 0x08080000 – 0x080BFFFF | 256 KB | OTA (when inactive) |
+| Log region | 7 | 0x080C0000 – 0x080FFFFF | 256 KB | flash_log only |
 
 Rules:
-- Slots are equal-sized so one linker layout serves both (base address is the
-  only difference: `app_slotA.ld` / `app_slotB.ld`).
-- The log region never shares a sector with code or config: a log-sector erase
-  can never endanger an image, and an OTA erase can never touch the log.
+- Physical slots are unequal on this sector map (384 KB vs 256 KB). The
+  **usable image size is capped at 256 KB** (the smaller slot) so one linker
+  layout serves both slots; only the base address differs
+  (`app_slotA.ld` / `app_slotB.ld`). Slot A's tail 128 KB is never used.
+- The log region never shares a sector with code or config: a log-sector
+  erase can never endanger an image, and an OTA erase can never touch the
+  log. At ~32 B/record and a 50 Hz target rate the 256 KB region holds
+  roughly 160 s of flight records — ample for the simulated fault runs,
+  which is what the region is sized for.
 - Config lives in its own two sectors so a config erase never waits on, or
   risks, code sectors.
+- On the Renode F746 platform the flash is plain `MappedMemory` (RAM-like);
+  erase granularity and program semantics above are enforced by the
+  `flash_if` simulation backend, not by the platform. See
+  `docs/fault-injection.md`.
 
 ## Boot config page format (each of A/B)
 `magic (4B) | generation (4B, monotonic) | active_slot (1B) | pending_slot (1B) |

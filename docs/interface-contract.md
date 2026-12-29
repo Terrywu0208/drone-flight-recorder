@@ -1,6 +1,10 @@
 # Interface contract with P3 (HIL/CI test farm)
 
-Version 0.1 — 2026-12-28, in response to P3's interface requirements list.
+Version 0.2 — 2026-12-29. v0.1 2026-12-28, in response to P3's interface
+requirements list. v0.2 changes sections 5 and 7 only: target platform moved
+STM32F407 → STM32F746 after spike S1 (flash addresses changed accordingly;
+BME280 platform info is now a live conclusion, not provisional). All other
+sections are unchanged from v0.1.
 P3 consumes this project only through this contract. Any change to a
 "confirmed" item is announced to P3 via the central chat before it lands.
 
@@ -53,12 +57,14 @@ P1's stage list, progress markers (section 6) and test sentinels
 `docs/uart-protocol.md`, which is the shared-contract document: P3 codes
 against it, P1 does not change marker names without telling P3 first.
 
-## 5. Flash layout (CONFIRMED, documented)
-`docs/flash-layout.md` — concrete STM32F407 sector addresses for bootloader,
+## 5. Flash layout (CONFIRMED, documented; updated 2026-12-29 for STM32F746)
+`docs/flash-layout.md` — concrete STM32F746 sector addresses for bootloader,
 config A/B, slot A, slot B, reserved sector, and the log region, plus the
 config-page format and image-header format. Summary: bootloader 32 KB @
-0x08000000; config A/B 16 KB each; slots 256 KB each @ 0x08020000 /
-0x08060000; log region 384 KB @ 0x080A0000.
+0x08000000 (sector 0); config A/B 32 KB each (sectors 1/2); slot A sectors
+4–5 @ 0x08020000 (384 KB physical), slot B sector 6 @ 0x08080000 (256 KB),
+usable image size capped at 256 KB; log region 256 KB @ 0x080C0000
+(sector 7).
 
 ## 6. Write-progress markers for cut-point alignment (CONFIRMED, new)
 Two channels, same names:
@@ -73,13 +79,17 @@ Checkpoint names: `WP_LOG_PRE_COMMIT`, `WP_LOG_POST_COMMIT`,
 `WP_OTA_PROGRAM_75`, `WP_OTA_POST_PROGRAM`, `WP_OTA_PRE_CONFIRM`,
 `WP_OTA_POST_CONFIRM`. P3 aligns its reset injection to these names.
 
-## 7. BME280 platform info (research conclusion; live conclusion after M0-S1)
-- Platform: `platforms/boards/stm32f4_discovery-kit.repl` on
-  `platforms/cpus/stm32f4.repl` (STM32F407).
+## 7. BME280 platform info (LIVE conclusion, spike S1 closed 2026-12-29)
+- Platform: **STM32F746** — `platforms/cpus/stm32f746.repl` with the
+  project overlay in `sim/platforms/` (stock cpu .repl minus the cosmetic
+  ApplySVD download line), Renode **1.16.1** pinned in `sim/renode.version`.
+  The STM32F407/F4-Discovery platform is **disqualified**: 1.16.1's
+  STM32F4_I2C never calls `FinishTransmission()`, poisoning the BME280
+  model after the first transaction (source-verified, four firmware
+  sequences tested — see `docs/spikes.md`).
 - Sensor: Renode built-in model, registration
-  `bme280: I2C.BME280 @ i2c1 0x76` — bus is PROVISIONAL: M0 spike S1 tests
-  i2c1/i2c2/i2c3 × Renode version (1.17 i2c1 regression, upstream issue #1132)
-  and the winner is pinned in `sim/renode.version` + this contract v0.2.
+  `bme280: I2C.BME280 @ i2c1 0x76` on **i2c1** (confirmed live: 1000x
+  chip-ID + burst-read iterations, 0 failures, via `STM32F7_I2C`).
 - Feeding values: Monitor/Python property sets only —
   `sysbus.i2c1.bme280 Temperature 25.0` style (exact path per final .repl);
   setters re-encode the data registers immediately. **No RESD support** in

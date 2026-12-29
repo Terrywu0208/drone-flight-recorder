@@ -43,12 +43,16 @@ format headers, nothing else.
 Static allocation where practical; `configASSERT` and stack-overflow checking ON
 in simulation builds; heap_4.
 
-## Flash layout (simulated STM32F407, 1 MB, sector map per RM0090)
+## Flash layout (simulated STM32F746, 1 MB, sector map per RM0410)
 
 Full addresses and formats: `docs/flash-layout.md` (the P3-facing document).
-Summary: bootloader 32 KB @ 0x08000000; boot config A/B in their own 16 KB
-sectors (ping-pong, generation counter + CRC — a torn config write must lose
-to the older valid copy; this is where torn-write correctness is enforced in
-our code and tested against the fault-injecting flash backend); slot A
-256 KB @ 0x08020000; slot B 256 KB @ 0x08060000; log region 384 KB @
-0x080A0000, never sharing a sector with code or config.
+Summary: bootloader 32 KB @ 0x08000000 (sector 0); boot config A/B in their
+own 32 KB sectors 1/2 (ping-pong, generation counter + CRC — a torn config
+write must lose to the older valid copy; this is where torn-write
+correctness is enforced in our code and tested against the fault-injecting
+flash backend); slot A 384 KB @ 0x08020000 (sectors 4–5); slot B 256 KB @
+0x08080000 (sector 6), usable image size capped at 256 KB; log region
+256 KB @ 0x080C0000 (sector 7), never sharing a sector with code or config.
+Target platform is STM32F746 since spike S1 (2026-12-29) — the STM32F4 I2C
+controller model cannot run repeated BME280 transactions; see
+`docs/spikes.md`.
