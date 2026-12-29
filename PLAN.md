@@ -14,7 +14,7 @@ Every feature must answer which half it serves — (a) data integrity under faul
 
 ## 1. Verified platform facts (researched 2026-12-28, sources cited)
 
-### 1.1 Target board in Renode — DECISION NEEDED (deviation from the original定案 wording)
+### 1.1 Target board in Renode — DECISION NEEDED (deviation from the original approved wording)
 - There is **no stock Nucleo-F446RE board in Renode**. Official supported-boards list has STM32F4 Discovery and Nucleo-64 (F103 demo), plus CPU platforms stm32f4 / stm32f412 / stm32f429. A community F446RE project had to ship its own `nucleo_f446re_custom.repl`.
   Source: https://renode.readthedocs.io/en/latest/introduction/supported-boards.html ; https://github.com/prdktntwcklr/renode-example
 - **Original plan: primary target = STM32F407 / STM32F4 Discovery.** Superseded by spike S1 (2026-12-29, `docs/spikes.md`): 1.16.1's `STM32F4_I2C` controller never calls `FinishTransmission()`, which poisons the BME280 model after the first transaction — proven from source and with four firmware-sequence variants; no driver-side workaround exists.

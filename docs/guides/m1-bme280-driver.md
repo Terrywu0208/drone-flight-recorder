@@ -1,54 +1,75 @@
-# M1 導讀 — BME280 驅動（白話版）
+# M1 Guide — The BME280 Driver, In Plain English
 
-## 這一里程碑做了什麼（一句話）
-讓韌體能跟 BME280 感測器講話：問它是誰、把原廠校準參數讀回來、把原始
-ADC 數字換算成真正的溫度／氣壓／濕度。全部在模擬的 STM32F746 上跑，
-主機端有 Bosch 官方驅動當標準答案對照。
+## What this milestone built (one sentence)
+Firmware that can talk to the BME280 sensor: ask who it is, read back its
+factory calibration constants, and turn its raw ADC numbers into real
+temperature, pressure, and humidity — all on the simulated STM32F746, with
+Bosch's official driver as the reference answer key on the host side.
 
-## 先講觀念：為什麼感測器給的數字不能直接用
-BME280 吐出來的是 ADC 原始值（一個約 20 位元的整數），不是溫度。每顆
-晶片出廠時量測特性略有不同，Bosch 把這顆晶片專屬的修正參數（dig_T1
-之類，共 18 個）燒在晶片的唯讀區。驅動的工作就是：讀回這組參數，套
-datasheet 第 4.2 節的整數公式，把原始值「翻譯」成物理量。溫度還會產
-生一個中間值 t_fine，氣壓和濕度都要用它 — 所以三個量必須一起算、
-順序不能亂。
+## The one concept to get first: the sensor does not output temperature
+The BME280 outputs raw ADC counts (roughly 20-bit integers), not degrees.
+Every chip measures slightly differently, so Bosch burns that individual
+chip's correction constants (dig_T1 and friends, 18 of them) into a
+read-only region of the chip. The driver's job is: read those constants
+back, apply the integer formulas in section 4.2 of the datasheet, and
+"translate" raw counts into physical values. Temperature compensation
+also produces an intermediate value, t_fine, which the pressure and
+humidity formulas both need — so the three channels must be computed
+together, in that order.
 
-## 建議閱讀順序（30–40 分鐘）
-1. `firmware/drivers/bme280/bme280.h` — 先看介面：bus 抽象、
-   calib 結構、reading 結構。看懂「驅動需要什麼、給出什麼」。
-2. `firmware/drivers/bme280/bme280.c` 的 `bme280_init()` — 晶片 ID
-   驗證 + 兩段校準區的讀取與解析（注意 H4/H5 共用一個 byte 的
-   12-bit 打包，這是 datasheet 最容易寫錯的一段）。
-3. 同檔的 `compensate_temp/press/hum` — 三個公式。先看 temp（最短），
-   再看 press（需要 int64 中間值），hum 最後。
-4. `tests/host/test_bme280.c` — 假 bus 怎麼假造 register、向量怎麼驗。
-5. `tests/data/README.md` — 標準答案（向量）的出處與容差。
+## Suggested reading order (30–40 minutes)
+1. `firmware/drivers/bme280/bme280.h` — start with the interface: the bus
+   abstraction, the calibration struct, the reading struct. Understand
+   what the driver needs and what it returns.
+2. `bme280_init()` in `firmware/drivers/bme280/bme280.c` — chip-ID check
+   plus reading and parsing the two calibration blocks. Watch for the
+   H4/H5 12-bit packing that shares one byte — the easiest place in the
+   datasheet to get wrong.
+3. `compensate_temp` / `compensate_press` / `compensate_hum` in the same
+   file — the three formulas. Read temperature first (shortest), then
+   pressure (needs 64-bit intermediates), humidity last.
+4. `tests/host/test_bme280.c` — how the fake bus fakes a register file,
+   and how the vectors verify the driver.
+5. `tests/data/README.md` — where the answer key (the vectors) came from
+   and what tolerances apply.
 
-## 關鍵決策（面試會被問的）
-- **bus 抽象（function pointer）**：驅動不直接碰 I2C 暫存器，只透過
-  `write_read` 函式指標。好處：同一份驅動程式碼在真韌體跑 I2C、在
-  主機測試跑假 register 檔 — 測試的不是複製品，是本尊。
-- **整數公式，不用浮點**：MCU 韌體的常態（FPU 成本、確定性）。但整數
-  有兩個坑，本專案都踩過並寫進測試：(1) 無號數相減會下溢繞回大數 —
-  本驅動第一版在零下溫度就這樣算出 396.96°C，向量測出來才抓到；
-  (2) C 的除法是向零截斷、位移是向下取整，負數中間值差 1 LSB —
-  所以公式照 Bosch 參考驅動的「除法形」寫，與標準答案逐位一致。
-- **clamp 到規格範圍**：溫度 -40..+85°C、氣壓 300–1100 hPa、濕度
-  0–100%。超出代表原始值或參數已不可信，與其輸出垃圾，不如夾在
-  邊界 — Bosch 參考驅動同樣這樣做。
-- **錯誤是回傳碼，不是卡死**：bus timeout/NACK 回 `BME280_ERR_BUS`、
-  ID 不對回 `BME280_ERR_BAD_ID`，上層（health 模組）之後會拿這些
-  計數做故障偵測。
+## Key decisions (the ones an interviewer will probe)
+- **Bus abstraction via function pointers.** The driver never touches I2C
+  registers directly; it only calls a `write_read` function pointer. The
+  same driver code therefore runs on the real I2C peripheral in firmware
+  and on a fake register file in host tests — the tests exercise the
+  actual driver, not a copy of it.
+- **Integer formulas, no floating point.** Normal practice for MCU
+  firmware (FPU cost, determinism). But integer math has two traps, and
+  this project hit both and pinned them in tests: (1) unsigned
+  subtraction underflows and wraps to a huge number — the first version
+  of this driver computed 396.96 °C for a sub-zero ADC input before the
+  vectors caught it; (2) C division truncates toward zero while shifts
+  floor, a 1-LSB difference on negative intermediates — so the formulas
+  follow Bosch's reference driver division form and match the reference
+  bit-for-bit.
+- **Clamp to the specified ranges.** Temperature −40..+85 °C, pressure
+  300–1100 hPa, humidity 0–100 %. A result outside the range means the
+  raw value or the calibration cannot be trusted; clamping at the
+  boundary beats emitting garbage. Bosch's reference driver does the
+  same.
+- **Errors are return codes, never hangs.** A bus timeout or NACK returns
+  `BME280_ERR_BUS`; a wrong chip ID returns `BME280_ERR_BAD_ID`. The
+  health module (M2) will count these for fault detection.
 
-## 誠實邊界（面試被追問時照實說）
-- Renode 的 BME280 模型校準區是合成假值（dig_P1=1 那種），所以模擬裡
-  溫度可端到端驗證（餵 25.0 → 讀回 25.00）、濕度近似、**氣壓無法在
-  模擬裡驗** — 氣壓的正確性是靠主機端 Bosch 官方驅動當 oracle 的
-  向量證明的。細節在 `docs/spikes.md` 的 standing limitation。
-- 驅動目前用 polling 讀取；強制量測模式（forced mode）與狀態位
-  輪詢還沒做，感測器在模型裡是即時給值的 — 真實晶片的轉換時間
-  行為不在本里程碑範圍。
+## Honest limits (say these exactly if asked)
+- Renode's BME280 model has synthetic calibration values (dig_P1=1 and
+  the like), so inside the simulation temperature round-trips exactly
+  (feed 25.0, read back 25.00), humidity approximately, and **pressure
+  cannot be validated in simulation at all** — pressure correctness is
+  proven by the host-side vectors against Bosch's official driver as
+  oracle. Details in the standing limitation in `docs/spikes.md`.
+- The driver reads in polling mode; forced-measurement mode and status
+  bit polling are not implemented, because the simulated sensor returns
+  values instantly. Real conversion-timing behaviour is out of scope for
+  this milestone.
 
-## 自己驗一次（5 分鐘）
-`make test-host` → 14/14；再照 `docs/measurements/m1-bme280.md` 的
-Renode 步驟餵 Temperature 25.0，看 UART 的 MEAS 行印出 2500。
+## Verify it yourself (5 minutes)
+`make test-host` → 14/14. Then follow the Renode steps in
+`docs/measurements/m1-bme280.md`, feed Temperature 25.0, and watch the
+UART MEAS line print 2500.
