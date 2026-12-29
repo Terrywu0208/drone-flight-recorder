@@ -134,5 +134,10 @@ Checkpoint names: `WP_LOG_PRE_COMMIT`, `WP_LOG_POST_COMMIT`,
   `erase_count` at log-sector offset +4; no cryptographic signature).
 - Section 6 (write-progress markers): names unchanged; the first emitters
   land with flash_log (M3) and OTA (M4).
+- Corrupt-image fallback (2026-12-29, P3 farm finding, P1 ruling): a
+  corrupt **active** image now falls back to the other slot
+  (BOOT_ROLLBACK reason=bad_crc/bad_header) instead of going straight to
+  BOOT_RECOVERY_UART; recovery is reserved for "no valid image anywhere".
+  Covered by `tests/renode/rollback.robot` in `make ci`.
 - Host tests (section 1): **live** — `make test-host`, Unity, 11 tests over
   ring_buffer / crc / record, JUnit XML at `build/test-results.xml`.

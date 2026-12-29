@@ -11,6 +11,9 @@ Boot / bootloader:
 - `[STAGE] BOOT_CONFIG gen=<n> active=<A|B> pending=<none|A|B> boot_count=<n>`
 - `[STAGE] BOOT_JUMP slot=<A|B>`
 - `[STAGE] BOOT_ROLLBACK from=<A|B> to=<A|B> reason=<unconfirmed|bad_crc|bad_header>`
+  — emitted whenever the boot target (pending or active) fails validation
+  and the other slot is booted instead; `BOOT_RECOVERY_UART` means no
+  slot held a valid image. (Semantics clarified 2026-12-29.)
 - `[STAGE] BOOT_RECOVERY_UART` — no valid slot; recovery console open (a brick
   would be: this line never followed by a successful OTA — tests assert on it)
 

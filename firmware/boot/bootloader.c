@@ -36,16 +36,18 @@ static int config_valid(const boot_config_t *c)
 static uint32_t slot_base(int slot) { return slot == 0 ? SLOT_A_ADDR : SLOT_B_ADDR; }
 static char slot_char(int slot) { return slot == 0 ? 'A' : 'B'; }
 
-static int image_valid(int slot, const image_header_t **hdr_out)
+/* Returns 0 when the image is valid, 1 for a bad header (magic/length),
+ * 2 for a body CRC mismatch — the distinction feeds the BOOT_ROLLBACK
+ * reason field. */
+static int image_check(int slot)
 {
     const image_header_t *h = (const image_header_t *)slot_base(slot);
-    if (h->magic != IMAGE_MAGIC) return 0;
+    if (h->magic != IMAGE_MAGIC) return 1;
     if (h->image_length == 0 || h->image_length > IMAGE_MAX_SIZE - IMAGE_HEADER_SIZE)
-        return 0;
+        return 1;
     const uint8_t *body = (const uint8_t *)h + IMAGE_HEADER_SIZE;
-    if (crc32_ieee(body, h->image_length) != h->image_crc32) return 0;
-    *hdr_out = h;
-    return 1;
+    if (crc32_ieee(body, h->image_length) != h->image_crc32) return 2;
+    return 0;
 }
 
 static void announce_config(const boot_config_t *c, int have_config)
@@ -106,19 +108,28 @@ int main(void)
     int pending = cfg ? cfg->pending_slot : CONFIG_PENDING_NONE;
     int target = (pending != CONFIG_PENDING_NONE) ? pending : active;
 
-    const image_header_t *hdr = NULL;
-    if (!image_valid(target, &hdr)) {
-        if (target != active && image_valid(active, &hdr)) {
-            char kv[64];
+    /* Fallback rule (design ruling 2026-12-29, prompted by P3's farm):
+     * whichever slot is the target — pending or active — a validation
+     * failure tries the OTHER slot before giving up. A field device has
+     * no UART operator, so BOOT_RECOVERY_UART while a valid image sits
+     * in the other slot would be a brick by another name. The fallback
+     * is not persisted (the bootloader never writes flash); the next
+     * boot re-derives the same decision deterministically. */
+    int check = image_check(target);
+    if (check != 0) {
+        int other = 1 - target;
+        if (image_check(other) == 0) {
+            char kv[80];
             int i = 0; const char *p;
             p = "from="; while (*p) kv[i++] = *p++;
             kv[i++] = slot_char(target);
             p = " to="; while (*p) kv[i++] = *p++;
-            kv[i++] = slot_char(active);
-            p = " reason=bad_crc"; while (*p) kv[i++] = *p++;
+            kv[i++] = slot_char(other);
+            p = (check == 1) ? " reason=bad_header" : " reason=bad_crc";
+            while (*p) kv[i++] = *p++;
             kv[i] = 0;
             console_stage("BOOT_ROLLBACK", kv);
-            target = active;
+            target = other;
         } else {
             console_stage("BOOT_RECOVERY_UART", NULL);
             for (;;) { }

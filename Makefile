@@ -58,6 +58,12 @@ $(BUILD)/app_b.body.bin: $(BUILD)/app_b.elf
 $(BUILD)/flash_image.bin: $(BUILD)/bootloader.bin $(BUILD)/app_a.body.bin $(BUILD)/app_b.body.bin tools/pack_image.py
 	$(PYTHON) tools/pack_image.py --build-dir $(BUILD) --version $(VERSION)
 
+# Corrupt-image regression fixtures (tests/renode/rollback.robot)
+$(BUILD)/flash_image_corrupt_a_body.bin: $(BUILD)/flash_image.bin tools/corrupt_image.py
+	$(PYTHON) tools/corrupt_image.py $< $@ A body
+$(BUILD)/flash_image_corrupt_a_magic.bin: $(BUILD)/flash_image.bin tools/corrupt_image.py
+	$(PYTHON) tools/corrupt_image.py $< $@ A magic
+
 # ---- host unit tests ---------------------------------------------------------
 HOST_TEST_SRC := tests/host/test_main.c tests/host/test_ring_buffer.c \
                  tests/host/test_crc.c tests/host/test_record.c \
@@ -78,10 +84,10 @@ sim-install:
 	cp sim/platforms/stm32f746_nosd.repl $(RENODE_HOME)/platforms/cpus/
 	cp sim/platforms/f7_bme280.repl $(RENODE_HOME)/platforms/boards/
 
-smoke: $(BUILD)/flash_image.bin sim-install
+smoke: $(BUILD)/flash_image.bin $(BUILD)/flash_image_corrupt_a_body.bin $(BUILD)/flash_image_corrupt_a_magic.bin sim-install
 	@printf '*** Variables ***\n$${BUILD_DIR}    %s\n' "$(abspath $(BUILD))" > $(BUILD)/paths.robot
 	mkdir -p $(BUILD)/robot
-	cd $(BUILD)/robot && $(RENODE_TEST) ../../tests/renode/smoke.robot
+	cd $(BUILD)/robot && $(RENODE_TEST) ../../tests/renode/smoke.robot ../../tests/renode/rollback.robot
 
 # ---- ci -----------------------------------------------------------------------
 ci: test-host all smoke
