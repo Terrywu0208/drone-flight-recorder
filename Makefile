@@ -39,13 +39,13 @@ $(BUILD):
 	mkdir -p $(BUILD)
 
 $(BUILD)/bootloader.elf: firmware/boot/bootloader.c $(CORE_SRC) firmware/bsp/console.c $(STARTUP) firmware/linker/bootloader.ld | $(BUILD)
-	$(CC) $(CFLAGS) -DBUILD_ID_STR='"$(BUILD_ID_STR)"' -T firmware/linker/bootloader.ld $(LDFLAGS) -o $@ firmware/boot/bootloader.c firmware/core/crc.c firmware/bsp/console.c firmware/bsp/string_min.c $(STARTUP)
+	$(CC) $(CFLAGS) -DBUILD_ID_STR='"$(BUILD_ID_STR)"' -T firmware/linker/bootloader.ld $(LDFLAGS) -o $@ firmware/boot/bootloader.c firmware/core/crc.c firmware/bsp/console.c firmware/bsp/string_min.c $(STARTUP) -lgcc
 
-$(BUILD)/app_a.elf: firmware/app/main.c $(CORE_SRC) $(BSP_SRC) firmware/drivers/bme280/bme280.c $(STARTUP) firmware/linker/app_slotA.ld | $(BUILD)
-	$(CC) $(CFLAGS) -DAPP_SLOT_CHAR="'A'" -T firmware/linker/app_slotA.ld $(LDFLAGS) -o $@ firmware/app/main.c $(CORE_SRC) $(BSP_SRC) firmware/drivers/bme280/bme280.c $(STARTUP)
+$(BUILD)/app_a.elf: firmware/app/main.c $(CORE_SRC) $(BSP_SRC) firmware/drivers/bme280/bme280.c firmware/drivers/bme280/bme280_i2c.c $(STARTUP) firmware/linker/app_slotA.ld | $(BUILD)
+	$(CC) $(CFLAGS) -DAPP_SLOT_CHAR="'A'" -T firmware/linker/app_slotA.ld $(LDFLAGS) -o $@ firmware/app/main.c $(CORE_SRC) $(BSP_SRC) firmware/drivers/bme280/bme280.c firmware/drivers/bme280/bme280_i2c.c $(STARTUP) -lgcc
 
-$(BUILD)/app_b.elf: firmware/app/main.c $(CORE_SRC) $(BSP_SRC) firmware/drivers/bme280/bme280.c $(STARTUP) firmware/linker/app_slotB.ld | $(BUILD)
-	$(CC) $(CFLAGS) -DAPP_SLOT_CHAR="'B'" -T firmware/linker/app_slotB.ld $(LDFLAGS) -o $@ firmware/app/main.c $(CORE_SRC) $(BSP_SRC) firmware/drivers/bme280/bme280.c $(STARTUP)
+$(BUILD)/app_b.elf: firmware/app/main.c $(CORE_SRC) $(BSP_SRC) firmware/drivers/bme280/bme280.c firmware/drivers/bme280/bme280_i2c.c $(STARTUP) firmware/linker/app_slotB.ld | $(BUILD)
+	$(CC) $(CFLAGS) -DAPP_SLOT_CHAR="'B'" -T firmware/linker/app_slotB.ld $(LDFLAGS) -o $@ firmware/app/main.c $(CORE_SRC) $(BSP_SRC) firmware/drivers/bme280/bme280.c firmware/drivers/bme280/bme280_i2c.c $(STARTUP) -lgcc
 
 $(BUILD)/%.bin: $(BUILD)/%.elf
 	$(OBJCOPY) -O binary $< $@
@@ -67,9 +67,10 @@ $(BUILD)/flash_image_corrupt_a_magic.bin: $(BUILD)/flash_image.bin tools/corrupt
 # ---- host unit tests ---------------------------------------------------------
 HOST_TEST_SRC := tests/host/test_main.c tests/host/test_ring_buffer.c \
                  tests/host/test_crc.c tests/host/test_record.c \
-                 tests/host/unity/unity.c $(CORE_SRC)
+                 tests/host/test_bme280.c tests/host/unity/unity.c \
+                 $(CORE_SRC) firmware/drivers/bme280/bme280.c
 $(BUILD)/host_tests: $(HOST_TEST_SRC) | $(BUILD)
-	$(HOSTCC) -std=c11 -Wall -Wextra -Itests/host/unity -Ifirmware/include -Ifirmware/core -o $@ $(HOST_TEST_SRC)
+	$(HOSTCC) -std=c11 -Wall -Wextra -Itests/host/unity -Ifirmware/include -Ifirmware/core -Ifirmware/drivers/bme280 -o $@ $(HOST_TEST_SRC)
 
 test-host: $(BUILD)/host_tests
 	$(PYTHON) tests/host/run_tests.py $(BUILD)/host_tests $(BUILD)/test-results.xml

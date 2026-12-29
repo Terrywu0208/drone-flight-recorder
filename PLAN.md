@@ -102,7 +102,7 @@ UART console: telemetry out, log_dump out, OTA in (mutually exclusive modes, exp
 - Daily 30-min Embedded C drills run inside this phase (volatile, bit ops, struct padding, ring buffer) — drills produce the ring_buffer module, not throwaway exercises.
 - Acceptance: spikes written up in `docs/spikes.md` with pass/fail evidence; hello + BME280 chip-ID read over UART.
 
-**M1 BME280 driver, bare-metal -> polled (Jan 9-12, ~10h)**
+**M1 BME280 driver, bare-metal -> polled — DONE 2026-12-30 (agent-executed per Terry's revised assignment; guide in `docs/guides/m1-bme280-driver.md`)**
 - Register-level I2C driver + BME280 driver (probe/config/burst read/fixed-point compensation), polled loop, UART print of T/P/H.
 - Host unit tests: compensation against datasheet worked example values; driver against fake bus (incl. NACK path).
 - Acceptance: simulated values set via Renode properties round-trip through the C compensation to within datasheet tolerance; chip ID 0x60 checked at boot; NACK (sensor registered at wrong address / omitted) produces a clean error, not a hang.

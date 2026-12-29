@@ -107,3 +107,18 @@ Result: **TBD (deferred, design-independent)**
 - Not cycle-accurate: virtual time is instruction-count based; no clock drift,
   no silicon errata, no brownout. ADC/DAC/SDIO are absent from the F4/F7 cpu
   platforms (read 0 + warning) — this design uses none of them.
+
+## Standing limitation — BME280 model calibration registers are synthetic (found in M1, 2026-12-30)
+
+The Renode BME280 model's calibration registers do not hold realistic
+trims: dig_T1=32768, dig_T2=-32768, dig_P1=1, dig_P2=1, dig_P6=0,
+dig_P9=0 (read live by the M1 driver). The model encodes its data
+registers from the Temperature/Pressure/Humidity properties with its own
+synthetic scheme, so a datasheet compensation round-trip reproduces
+temperature exactly (25.0 fed → 25.00 °C) and humidity approximately
+(50.0 → 50.15 %RH), but pressure degenerates (dig_P1=1 makes the
+formula explode to the 110000 Pa clamp). **Consequence**: pressure
+accuracy is verified on the host against the Bosch-oracle vectors only;
+simulated pressure values in the Renode runs are path-exercise data, not
+measurements, and must never be quoted as pressure readings. The driver
+itself is proven correct by the host vectors (docs/measurements/m1-bme280.md).

@@ -44,17 +44,25 @@ int main(void)
     }
 
     i2c_init();
-    uint8_t chip_id = 0;
-    int rc = bme280_probe(&chip_id);
+    static bme280_t sensor;
+    static bme280_bus_t bus;
+    bus = bme280_bus_i2c();
+    int rc = bme280_init(&sensor, &bus);
     if (rc == BME280_OK) {
-        char kv[24];
-        int i = 0; const char *p = "id=0x";
-        while (*p) kv[i++] = *p++;
-        const char *h = "0123456789abcdef";
-        kv[i++] = h[(chip_id >> 4) & 0xF];
-        kv[i++] = h[chip_id & 0xF];
-        kv[i] = 0;
-        console_stage("SENSOR_PROBE_OK", kv);
+        console_stage("SENSOR_PROBE_OK", "id=0x60");
+        /* One compensated reading, printed as a plain data line (never a
+         * reserved prefix): the M1 end-to-end check against the values
+         * fed into the simulated sensor. */
+        bme280_reading_t r;
+        if (bme280_read(&sensor, &r) == BME280_OK) {
+            console_puts("MEAS temp_c_x100=");
+            console_u32((uint32_t)r.temp_c_x100);
+            console_puts(" press_pa=");
+            console_u32(r.press_pa);
+            console_puts(" hum_rh_x1024=");
+            console_u32(r.hum_rh_x1024);
+            console_puts("\n");
+        }
     } else {
         console_stage("SENSOR_PROBE_FAIL",
                       rc == BME280_ERR_BAD_ID ? "reason=bad_id" : "reason=nack");
@@ -65,11 +73,18 @@ int main(void)
 
     uint32_t seq = 0;
     for (;;) {
-        uint8_t raw[8];
-        if (bme280_read_raw(raw) == BME280_OK) {
+        bme280_reading_t rr;
+        if (bme280_read(&sensor, &rr) == BME280_OK) {
             record_t rec = { .seq = seq++, .timestamp_ms = seq * 20,
                              .type = 1, .length = 8 };
-            for (int k = 0; k < 8; k++) rec.payload[k] = raw[k];
+            rec.payload[0] = (uint8_t)(rr.temp_c_x100 >> 8);
+            rec.payload[1] = (uint8_t)(rr.temp_c_x100);
+            rec.payload[2] = (uint8_t)(rr.press_pa >> 16);
+            rec.payload[3] = (uint8_t)(rr.press_pa >> 8);
+            rec.payload[4] = (uint8_t)(rr.press_pa);
+            rec.payload[5] = (uint8_t)(rr.hum_rh_x1024 >> 8);
+            rec.payload[6] = (uint8_t)(rr.hum_rh_x1024);
+            rec.payload[7] = 0;
             uint8_t frame[RECORD_HEADER_SIZE + 8 + RECORD_CRC_SIZE];
             size_t n = record_encode(&rec, frame);
             if (n) (void)ring_buffer_write(&ring, frame, (uint32_t)n);
