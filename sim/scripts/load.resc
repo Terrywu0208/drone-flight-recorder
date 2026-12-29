@@ -1,0 +1,18 @@
+# load.resc — the ONLY full-initialisation entry point (contract section 3:
+# "load, never reset"). Loads the platform, the bootloader ELF and the full
+# flash image, so the machine starts exactly as hardware would after
+# programming. Cut points must use a CPU/machine reset only:
+#     (monitor) machine Reset
+# which re-runs the loaded images without touching flash contents.
+#
+# Usage: start Renode 1.16.1 (sim/renode.version) FROM THE REPO ROOT, with
+# the platform overlays installed (make sim-install), then:
+#     (monitor) include @sim/scripts/load.resc
+#     (monitor) start
+# Artefact paths are repo-relative (@./build/...); override by editing the
+# two lines below if your build directory differs.
+
+mach create
+machine LoadPlatformDescription @platforms/boards/f7_bme280.repl
+sysbus LoadELF @./build/bootloader.elf
+sysbus LoadBinary @./build/flash_image.bin 0x08000000

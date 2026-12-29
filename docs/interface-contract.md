@@ -1,10 +1,14 @@
 # Interface contract with P3 (HIL/CI test farm)
 
-Version 0.2 — 2026-12-29. v0.1 2026-12-28, in response to P3's interface
+Version 0.3 — 2026-12-29. v0.1 2026-12-28, in response to P3's interface
 requirements list. v0.2 changes sections 5 and 7 only: target platform moved
 STM32F407 → STM32F746 after spike S1 (flash addresses changed accordingly;
-BME280 platform info is now a live conclusion, not provisional). All other
-sections are unchanged from v0.1.
+BME280 platform info is now a live conclusion, not provisional).
+v0.3 (2026-12-29): sections 1, 2, 3 and 6 are now **implemented**, ahead of
+their original milestones, at P3's request — see the implementation status
+box at the end of this document for what exactly is live, what is skeleton,
+and the two known differences from the v0.1 text (trial-phase artefact
+names, and the `load_firmware()` helper realised as an include file).
 P3 consumes this project only through this contract. Any change to a
 "confirmed" item is announced to P3 via the central chat before it lands.
 
@@ -22,8 +26,9 @@ All under `build/`, produced by every `make ci`:
 - `build/bootloader.elf` / `build/bootloader.bin`
 - `build/app_a.elf` / `build/app_a.bin` — application linked for slot A
 - `build/app_b.elf` / `build/app_b.bin` — application linked for slot B
-- Trial phase (M0–M2, before the bootloader exists): `build/app.elf` /
-  `build/app.bin` only; the slot artefacts appear with M4 and `app.elf` is retired.
+- Trial phase note (superseded in v0.3): the slot artefacts and bootloader
+  were pulled forward from M4 — all artefact names above are produced today;
+  no `build/app.elf` phase exists.
 - `build/results.json` — `{renode_version, images: {name: {path, sha256, size}},
   tests: {host: pass/fail counts, renode: pass/fail counts}, stages_seen: [...]}`
 - `build/flash_image.bin` — full 1 MB flash image (bootloader + config + active
@@ -34,9 +39,11 @@ All under `build/`, produced by every `make ci`:
 P3's finding is accepted as a hard rule: a macro named `reset` that silently
 reloads firmware makes flash appear to vanish and OTA tests go false-green.
 - `sim/scripts/load.resc` — the ONLY full-initialisation entry: creates the
-  machine, loads the platform, loads ELF(s), and loads `build/flash_image.bin`
-  into the flash region when one is supplied. Helper in
-  `sim/scripts/renode_helpers.py` is named `load_firmware()`.
+  machine, loads the platform, loads the bootloader ELF, and loads
+  `build/flash_image.bin` into the flash region. (v0.3 implementation note:
+  realised as a plain include file run from the repo root — the
+  `load_firmware()` Python helper from the v0.1 text was dropped in favour
+  of the simpler include; the semantics are identical.)
 - `soft_reset` — CPU/machine reset ONLY (`machine Reset` semantics within the
   same Renode process). It never reloads an ELF and never touches flash
   contents. All OTA power-cut points use `soft_reset`.
@@ -98,3 +105,34 @@ Checkpoint names: `WP_LOG_PRE_COMMIT`, `WP_LOG_POST_COMMIT`,
 - P3 and P1 verify the same thing on M0: both sides take the live run, not
   this document, as ground truth. Spike results are reported to the central
   chat the day S1 closes.
+
+## Implementation status (v0.3, 2026-12-29 — verified by `make ci`)
+
+- Section 1/2 (build + artefacts): **live.** `make ci` runs host tests,
+  cross-builds bootloader + both slot images, assembles `flash_image.bin`,
+  runs the Renode smoke suite, and emits `build/results.json` (per-artefact
+  sha256/size, host-test counts, smoke result, pinned Renode version).
+  `app_a.bin` / `app_b.bin` are headered images (32-byte header + body,
+  ready to flash at the slot base); the ELF files carry the same code for
+  debugging. `build/app_a.body.bin` / `app_b.body.bin` are intermediate
+  headerless bodies (not contract artefacts).
+- Section 3 (loading): **live.** `sim/scripts/load.resc` verified end-to-end
+  (full marker sequence observed). `make sim-install` copies the
+  `sim/platforms/` overlays into the Renode tree.
+- Section 4 (UART markers): **partially live, by design.** The skeleton
+  firmware emits, in order: BOOT_START, BOOT_CONFIG, BOOT_JUMP (or
+  BOOT_ROLLBACK / BOOT_RECOVERY_UART), APP_START, SENSOR_PROBE_OK/FAIL,
+  SAMPLE_LOOP_START — asserted by `tests/renode/smoke.robot`. Not yet
+  emitted: RTOS_START (arrives with the FreeRTOS pipeline, M2), LOG_READY
+  (flash_log, M3), IMAGE_CONFIRMED and the OTA_* / FAULT_* markers (M4/M5).
+  The bootloader's boot_count is read-and-reported only; increments arrive
+  with flash_if (M3/M4) — the bootloader never writes flash today.
+- Section 5 (flash layout): **live** as documented; the machine-readable
+  source of truth is `firmware/include/flash_layout.h` (section 8 of
+  P3's list: CRC32 at image-header offset +12 and config-page offset +16,
+  config `generation` at +4 doubles as the config write counter, log-sector
+  `erase_count` at log-sector offset +4; no cryptographic signature).
+- Section 6 (write-progress markers): names unchanged; the first emitters
+  land with flash_log (M3) and OTA (M4).
+- Host tests (section 1): **live** — `make test-host`, Unity, 11 tests over
+  ring_buffer / crc / record, JUnit XML at `build/test-results.xml`.
