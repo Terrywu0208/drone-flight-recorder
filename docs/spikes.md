@@ -65,18 +65,26 @@ marked TBD are genuinely unmeasured.
   bits, torn writes) are therefore enforced by our `flash_if` simulation
   backend, exactly as the fault-injection design already assumed.
 
-## S2 — Clock tree / SysTick / virtual time — PARTIAL 2026-12-29
+## S2 — Clock tree / SysTick / virtual time — CLOSED 2026-12-30
 
 - `stm32f746.repl` sets `systickFrequency: 216000000`. Simulated builds must
   use `configCPU_CLOCK_HZ = 216000000` and must label every timing number as
   simulated at that clock.
 - `emulation SetGlobalAdvanceImmediately true` confirmed working for
   headless runs.
-- **Open**: in the S1 firmware, TIM2 (PSC/ARR/CNT at the usual offsets,
-  APB1 clock enabled) read back 0 elapsed ticks across the whole run. TIM2
-  behaviour on this platform is unverified — resolve during M0/M1 before
-  any timestamp source is chosen. (Firmware timestamps may need SysTick or
-  the RTOS tick instead; decision recorded when tested.)
+- **TIM2 verified working on this platform** (dedicated probe,
+  `sim/spikes/s2/`): sequence PSC → ARR → EGR.UG → CR1.CEN, then CNT
+  advanced 0 → 389,610 over a busy loop while SysTick CVR fell by
+  8,415,576 cycles — at the model's clocks (TIM2 timer clock 10 MHz per
+  the .repl `frequency`, CPU 216 MHz) both spans are ≈39 ms, agreeing
+  within 1%. Two model facts from the `Timers.STM32_Timer` source explain
+  the earlier confusion: the counter only enables when ARR > 0
+  (`Enabled = CEN && autoReloadValue > 0`), and the S1 observation of a
+  stuck CNT was made on the F4 diagnostic platform, not this one.
+- **Timestamp decision**: TIM2 is the firmware timebase. Use PSC=9 →
+  1 MHz (1 µs/tick, 32-bit wrap ≈ 71.6 min); the logger extends wraps in
+  software (M2). Record `timestamp_ms` derives from this counter. SysTick
+  belongs to the RTOS tick from M2 on, not to timestamps.
 
 ## S3 — DMA circular mode probe (time-boxed 2h) — NOT YET RUN
 

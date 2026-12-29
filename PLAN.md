@@ -97,7 +97,7 @@ UART console: telemetry out, log_dump out, OTA in (mutually exclusive modes, exp
 **M0 Environment + spikes (Jan 6-8, ~8h)**
 - Renode pinned install, target .repl boots a hello-world ELF, UART analyzer + Robot smoke test green. **[Agent-side done early, 2026-12-29: Renode 1.16.1 pinned, hello + stress ELFs green on the F746 platform.]**
 - Spike S1 (I2C): 1000x repeated BME280 write->read on each candidate bus/version combo; pick the clean combo, document it. **[DONE 2026-12-29: F4 controller model disqualified (FinishTransmission), F7 passes 1000x/0 fails; target moved to STM32F746 — `docs/spikes.md`.]**
-- Spike S2 (clock): confirm SysTick/virtual-time behaviour; record the simulated clock tree. **[PARTIAL: SysTick 216 MHz recorded; TIM2 not advancing on this platform is an open item.]**
+- Spike S2 (clock): confirm SysTick/virtual-time behaviour; record the simulated clock tree. **[DONE 2026-12-30: SysTick 216 MHz; TIM2 verified counting (PSC=9 -> 1 MHz timebase decision) — `docs/spikes.md`.]**
 - Spike S3 (DMA, time-boxed 2h): circular mode + HT/TC interrupt probe. Result is a yes/no note, not code the design depends on. **[Deferred to M2 design point by manager decision 2026-12-29.]**
 - Daily 30-min Embedded C drills run inside this phase (volatile, bit ops, struct padding, ring buffer) — drills produce the ring_buffer module, not throwaway exercises.
 - Acceptance: spikes written up in `docs/spikes.md` with pass/fail evidence; hello + BME280 chip-ID read over UART.
