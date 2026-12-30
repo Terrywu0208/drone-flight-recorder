@@ -20,7 +20,7 @@ Boot / bootloader:
 Application:
 - `[STAGE] APP_START slot=<A|B> version=<x.y.z>`
 - `[STAGE] SENSOR_PROBE_OK id=0x60` / `[STAGE] SENSOR_PROBE_FAIL reason=<nack|bad_id>`
-- `[STAGE] RTOS_START tasks=4 tick_hz=1000` — scheduler about to start, tasks created (live since M2)
+- `[STAGE] RTOS_START tasks=5 tick_hz=1000` — scheduler about to start, tasks created (4 tasks at M2; the OTA agent task made it 5 in M4)
 - `[STAGE] SAMPLE_LOOP_START rate_hz=<n>`
 - `[STAGE] LOG_READY gen=<g> recovered=<n> erase_count=<e>` — flash_log scan done (live since M3)
 - `[STAGE] IMAGE_CONFIRMED slot=<A|B>` — new image marked good (clears rollback)
@@ -43,6 +43,24 @@ and at the OTA quartiles. Checkpoint names (identical to the in-firmware
 `WP_LOG_PRE_COMMIT`, `WP_LOG_POST_COMMIT`, `WP_OTA_PRE_ERASE`,
 `WP_OTA_PROGRAM_25`, `WP_OTA_PROGRAM_50`, `WP_OTA_PROGRAM_75`,
 `WP_OTA_POST_PROGRAM`, `WP_OTA_PRE_CONFIRM`, `WP_OTA_POST_CONFIRM`.
+
+## OTA wire protocol (live since M4)
+
+Text lines on the same UART, host → device unless noted:
+
+- `OTA_BEGIN <body_len> <body_crc32 hex8> <version packed dec>` —
+  version is (major<<16)|(minor<<8)|patch. Device answers with the
+  `[STAGE] OTA_BEGIN` marker (target = the non-active slot).
+- `D<hex>` — body bytes, up to 256 per line, lowercase or uppercase
+  hex. Device answers `OTA_ACK <offset>` (device → host) after every
+  1024 body bytes and at the final byte.
+- `OTA_END` — device verifies the landed body's CRC32, writes the
+  image header, sets the slot pending; answers with the OTA_VERIFY /
+  OTA_PENDING_SET stage markers and `OTA_DONE` (device → host).
+- `OTA_ERROR <what> rc=<n>` (device → host) — the session is aborted;
+  a new OTA_BEGIN is required. The half-written slot holds no valid
+  header, so the running firmware is unaffected.
+- Any other line is ignored (the UART is shared with telemetry).
 
 ## Test sentinels (test builds only)
 - `[TEST] PASS name=<suite>` / `[TEST] FAIL name=<suite> reason=<...>`

@@ -7,6 +7,8 @@ void suite_record(void);
 void suite_bme280(void);
 void suite_health_jitter(void);
 void suite_flash(void);
+void suite_boot_config(void);
+void suite_ota(void);
 
 void setUp(void) {}
 void tearDown(void) {}
@@ -20,5 +22,7 @@ int main(void)
     suite_bme280();
     suite_health_jitter();
     suite_flash();
+    suite_boot_config();
+    suite_ota();
     return UNITY_END();
 }

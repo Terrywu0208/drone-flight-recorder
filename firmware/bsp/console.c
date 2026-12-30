@@ -19,6 +19,12 @@ void console_putc(char c)
     U_TDR = (uint32_t)c;
 }
 
+int console_getc_nonblock(void)
+{
+    if (!(U_ISR & U_ISR_RXNE)) return -1;
+    return (int)(U_RDR & 0xFFu);
+}
+
 void console_puts(const char *s)
 {
     while (*s) console_putc(*s++);

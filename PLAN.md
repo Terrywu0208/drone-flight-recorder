@@ -120,10 +120,11 @@ UART console: telemetry out, log_dump out, OTA in (mutually exclusive modes, exp
 - flash_log circular append + scan-on-boot recovery; log_dump host tool.
 - Acceptance: cut-at-N-points test (section 5.3) — data loss bounded to at most the uncommitted tail, quantified: max records lost + recovery time (simulated); host tests prove torn-commit recovery.
 
-**M4 Dual-slot bootloader + OTA (Feb 3-14, ~18h)**
+**M4 Dual-slot bootloader + OTA (Feb 3-14, ~18h) — DONE 2026-12-30 (docs/measurements/m4-ota.md)**
 - Bootloader: header verify (CRC32), boot-count rollback (unconfirmed image gets K=3 boots then rollback), config ping-pong.
 - ota_agent over UART; host script pushes an image, incl. corrupted and truncated variants.
 - Acceptance: N=50 simulated update interruptions at hook-defined points (before erase / mid-program / after program / before confirm / after confirm) -> rollback or valid boot in 50/50, zero bricks (simulated, honestly labelled — see 5.3); bad-CRC image never boots.
+- Telemetry framing decision (the open M4 question from section 3): framed text stays. The UART became a text command channel for OTA in M4; a binary MAVLink encoder on the same wire would complicate the line protocol for no measured benefit. The C-side MAVLink encoder — designated first cut — is cut.
 
 **M5 Fault suite + telemetry validation (Feb 15-28, ~20h)**
 - Full fault-injection suite automated in Robot + host tests (section 4.2).

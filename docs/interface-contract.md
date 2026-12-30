@@ -1,6 +1,6 @@
 # Interface contract with P3 (HIL/CI test farm)
 
-Version 0.5 — 2026-12-30. v0.1 2026-12-28, in response to P3's interface
+Version 0.6 — 2026-12-30. v0.1 2026-12-28, in response to P3's interface
 requirements list. v0.2 changes sections 5 and 7 only: target platform moved
 STM32F407 → STM32F746 after spike S1 (flash addresses changed accordingly;
 BME280 platform info is now a live conclusion, not provisional).
@@ -38,6 +38,28 @@ survive). With it, `machine Reset` behaves as section 3 describes —
 verified end-to-end (second boot recovered all pre-reset log
 records). Anyone scripting resets against this repo needs the
 updated load.resc.
+v0.6 (2026-12-30): M4 landed — the bootloader writes flash, and OTA
+is live. (1) **Bootloader write side**: pending images consume a
+persisted boot_count per boot; 3 unconfirmed boots →
+`BOOT_ROLLBACK reason=unconfirmed` (persisted); a confirmed pending
+image is promoted by the application itself (`IMAGE_CONFIRMED`,
+after its sensor/log self-check); a corrupt pending image is
+cleared persistently after the fallback. Config updates are
+ping-pong CRC-committed writes (boot_config). (2) **OTA**: the wire
+protocol in docs/uart-protocol.md (OTA_BEGIN / D<hex> / OTA_END,
+OTA_ACK every 1024 bytes) is implemented by ota_agent in the app;
+all WP_OTA_* checkpoints are emitted, with
+`bytes_done=<n> bytes_total=<m>` fields — the WP_LOG_* markers now
+carry the same two fields (format aligned to section 6).
+OTA_VERIFY_OK / OTA_VERIFY_FAIL / OTA_PENDING_SET are emitted.
+(3) **RTOS_START now reads tasks=5** (the OTA agent is the fifth
+task). (4) **Transport caveat for scenario authors**: on this
+Renode build's UART model, `Write Line To Uart` delivers a whole
+line faster than the guest's receive path takes it and bytes are
+lost; write char-by-char (`Write Char On Uart`, or
+`waitForEcho=false` plus char pacing) for any input scenario —
+this repo's tests/renode/ota.robot + ota_lib.py show the working
+pattern. This is a harness property, not firmware behaviour.
 and the two known differences from the v0.1 text (trial-phase artefact
 names, and the `load_firmware()` helper realised as an include file).
 P3 consumes this project only through this contract. Any change to a
@@ -154,21 +176,24 @@ Checkpoint names: `WP_LOG_PRE_COMMIT`, `WP_LOG_POST_COMMIT`,
   firmware emits, in order: BOOT_START, BOOT_CONFIG, BOOT_JUMP (or
   BOOT_ROLLBACK / BOOT_RECOVERY_UART), APP_START, SENSOR_PROBE_OK/FAIL,
   SAMPLE_LOOP_START — asserted by `tests/renode/smoke.robot`. RTOS_START
-  is emitted since M2 (v0.4); LOG_READY since M3 (v0.5). Not yet emitted:
-  (flash_log, M3), IMAGE_CONFIRMED and the OTA_* / FAULT_* markers (M4/M5).
-  The bootloader's boot_count is read-and-reported only; increments arrive
-  with flash_if (M3/M4) — the bootloader never writes flash today.
+  is emitted since M2 (v0.4, tasks=5 since M4); LOG_READY since M3 (v0.5);
+  IMAGE_CONFIRMED and the OTA_* markers since M4 (v0.6). Not yet emitted:
+  the FAULT_* markers (M5). Since M4 the bootloader writes the config
+  pages (boot_count increments, rollback and promotion persistence);
+  it still never writes image slots.
 - Section 5 (flash layout): **live** as documented; the machine-readable
   source of truth is `firmware/include/flash_layout.h` (section 8 of
   P3's list: CRC32 at image-header offset +12 and config-page offset +16,
   config `generation` at +4 doubles as the config write counter, log-sector
   `erase_count` at log-sector offset +4; no cryptographic signature).
-- Section 6 (write-progress markers): names unchanged; the first emitters
-  land with flash_log (M3) and OTA (M4).
+- Section 6 (write-progress markers): **live.** WP_LOG_* (M3) and
+  WP_OTA_* (M4) are all emitted, each with bytes_done/bytes_total.
 - Corrupt-image fallback (2026-12-29, P3 farm finding, P1 ruling): a
   corrupt **active** image now falls back to the other slot
   (BOOT_ROLLBACK reason=bad_crc/bad_header) instead of going straight to
   BOOT_RECOVERY_UART; recovery is reserved for "no valid image anywhere".
   Covered by `tests/renode/rollback.robot` in `make ci`.
-- Host tests (section 1): **live** — `make test-host`, Unity, 11 tests over
-  ring_buffer / crc / record, JUnit XML at `build/test-results.xml`.
+- Host tests (section 1): **live** — `make test-host`, Unity, 34 tests
+  over ring_buffer / crc / record / bme280 / health / jitter / flash_log /
+  boot_config / ota_core (including the 50-case OTA power-cut matrix),
+  JUnit XML at `build/test-results.xml`.

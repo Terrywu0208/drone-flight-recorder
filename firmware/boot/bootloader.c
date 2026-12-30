@@ -1,14 +1,17 @@
 /* bootloader — dual-slot boot decision for the flight recorder.
  *
  * Flow (markers are the P3 contract, docs/uart-protocol.md):
- *   BOOT_START -> read both config pages, pick the valid one with the
- *   higher generation -> BOOT_CONFIG -> validate the target slot's image
- *   header + CRC32 -> BOOT_JUMP and hand over, or BOOT_ROLLBACK /
+ *   BOOT_START -> load the winning config page -> settle the pending
+ *   slot (promote if confirmed, count the attempt, or roll back after
+ *   BOOT_TRIES_MAX unconfirmed boots — each outcome persisted to the
+ *   other config page BEFORE jumping) -> BOOT_CONFIG -> validate the
+ *   target image (header + CRC32) -> BOOT_JUMP, or BOOT_ROLLBACK /
  *   BOOT_RECOVERY_UART when validation fails.
  *
- * Scope note: the bootloader reads config and images but never writes
- * flash — boot_count increments and config updates arrive with the
- * flash_if module (M3/M4), which owns all flash programming.
+ * The bootloader writes flash only through boot_config (M4): config
+ * updates are CRC-committed ping-pong writes, so a power cut during a
+ * boot decision leaves the previous configuration in force and the
+ * decision is simply re-derived on the next boot.
  */
 #include <stdint.h>
 #include <string.h>
@@ -16,22 +19,12 @@
 #include "stm32f746.h"
 #include "crc.h"
 #include "flash_layout.h"
+#include "boot_config.h"
+#include "flash_if.h"
 
 #ifndef BUILD_ID_STR
 #define BUILD_ID_STR "dev"
 #endif
-
-static const boot_config_t *cfg_at(uint32_t addr)
-{
-    return (const boot_config_t *)addr;
-}
-
-static int config_valid(const boot_config_t *c)
-{
-    if (c->magic != CONFIG_MAGIC) return 0;
-    uint32_t want = crc32_ieee((const uint8_t *)c, 16);
-    return want == c->page_crc32;
-}
 
 static uint32_t slot_base(int slot) { return slot == 0 ? SLOT_A_ADDR : SLOT_B_ADDR; }
 static char slot_char(int slot) { return slot == 0 ? 'A' : 'B'; }
@@ -50,34 +43,29 @@ static int image_check(int slot)
     return 0;
 }
 
-static void announce_config(const boot_config_t *c, int have_config)
+static void announce_config(const boot_config_t *c, uint32_t generation)
 {
-    char kv[96];
-    int i = 0;
-    const char *p;
-    p = "gen="; while (*p) kv[i++] = *p++;
-    /* gen value */
-    uint32_t gen = have_config ? c->generation : 0;
-    char num[11]; int n = 0;
-    if (!gen) num[n++] = '0';
-    char tmp[11]; int t = 0;
-    while (gen) { tmp[t++] = (char)('0' + gen % 10); gen /= 10; }
-    while (t) num[n++] = tmp[--t];
-    num[n] = 0;
-    p = num; while (*p) kv[i++] = *p++;
-    p = " active="; while (*p) kv[i++] = *p++;
-    kv[i++] = slot_char(have_config ? c->active_slot : 0);
-    p = " pending="; while (*p) kv[i++] = *p++;
-    if (!have_config || c->pending_slot == CONFIG_PENDING_NONE) {
-        p = "none"; while (*p) kv[i++] = *p++;
-    } else {
-        kv[i++] = slot_char(c->pending_slot);
-    }
-    p = " boot_count="; while (*p) kv[i++] = *p++;
-    uint32_t bc = have_config ? c->boot_count : 0;
-    kv[i++] = (char)('0' + (bc % 10));
-    kv[i] = 0;
-    console_stage("BOOT_CONFIG", kv);
+    console_puts("[STAGE] BOOT_CONFIG gen=");
+    console_u32(generation);
+    console_puts(" active=");
+    console_putc(slot_char(c->active_slot));
+    console_puts(" pending=");
+    if (c->pending_slot == CONFIG_PENDING_NONE) console_puts("none");
+    else console_putc(slot_char(c->pending_slot));
+    console_puts(" boot_count=");
+    console_u32(c->boot_count);
+    console_puts("\n");
+}
+
+static void emit_rollback(int from, int to, const char *reason)
+{
+    console_puts("[STAGE] BOOT_ROLLBACK from=");
+    console_putc(slot_char(from));
+    console_puts(" to=");
+    console_putc(slot_char(to));
+    console_puts(" reason=");
+    console_puts(reason);
+    console_puts("\n");
 }
 
 static void jump_to(int slot)
@@ -94,41 +82,73 @@ int main(void)
 {
     console_init();
     console_stage("BOOT_START", "build=" BUILD_ID_STR);
+    flash_if_init();
 
-    const boot_config_t *a = cfg_at(CONFIG_A_ADDR);
-    const boot_config_t *b = cfg_at(CONFIG_B_ADDR);
-    int va = config_valid(a), vb = config_valid(b);
-    const boot_config_t *cfg = NULL;
-    if (va && vb) cfg = a->generation >= b->generation ? a : b;
-    else if (va) cfg = a;
-    else if (vb) cfg = b;
-    announce_config(cfg, cfg != NULL);
+    boot_config_state_t st;
+    boot_config_load(&st);
+    boot_config_t *cfg = &st.page;
 
-    int active = cfg ? cfg->active_slot : 0;
-    int pending = cfg ? cfg->pending_slot : CONFIG_PENDING_NONE;
-    int target = (pending != CONFIG_PENDING_NONE) ? pending : active;
+    int target;
+    int unconfirmed_from = -1;
+    if (cfg->pending_slot != CONFIG_PENDING_NONE &&
+        (cfg->flags & CONFIG_FLAG_CONFIRMED)) {
+        /* Confirmed but never promoted (the app normally promotes at
+         * confirm time; this closes the gap if power died between). */
+        boot_config_t n = *cfg;
+        n.active_slot = cfg->pending_slot;
+        n.pending_slot = CONFIG_PENDING_NONE;
+        n.boot_count = 0;
+        n.flags = 0;
+        boot_config_save(&st, &n);
+        cfg = &st.page;
+        target = cfg->active_slot;
+    } else if (cfg->pending_slot != CONFIG_PENDING_NONE &&
+               cfg->boot_count >= BOOT_TRIES_MAX) {
+        /* The pending image had its tries and never confirmed: roll
+         * back, persisted, so the decision survives the next reset. */
+        unconfirmed_from = cfg->pending_slot;
+        boot_config_t n = *cfg;
+        n.pending_slot = CONFIG_PENDING_NONE;
+        n.boot_count = 0;
+        n.flags = 0;
+        boot_config_save(&st, &n);
+        cfg = &st.page;
+        target = cfg->active_slot;
+    } else if (cfg->pending_slot != CONFIG_PENDING_NONE) {
+        /* Count this attempt BEFORE jumping: a crash-looping image
+         * must consume its tries even though it never runs cleanly. */
+        boot_config_t n = *cfg;
+        n.boot_count = (uint8_t)(cfg->boot_count + 1);
+        boot_config_save(&st, &n);
+        cfg = &st.page;
+        target = cfg->pending_slot;
+    } else {
+        target = cfg->active_slot;
+    }
 
-    /* Fallback rule (design ruling 2026-12-29, prompted by P3's farm):
-     * whichever slot is the target — pending or active — a validation
-     * failure tries the OTHER slot before giving up. A field device has
-     * no UART operator, so BOOT_RECOVERY_UART while a valid image sits
-     * in the other slot would be a brick by another name. The fallback
-     * is not persisted (the bootloader never writes flash); the next
-     * boot re-derives the same decision deterministically. */
+    announce_config(cfg, st.generation);
+    if (unconfirmed_from >= 0)
+        emit_rollback(unconfirmed_from, target, "unconfirmed");
+
+    /* Validation fallback (design ruling 2026-12-29, prompted by P3's
+     * farm): whichever slot is the target — pending or active — a
+     * validation failure tries the OTHER slot before giving up. A
+     * field device has no UART operator, so BOOT_RECOVERY_UART while
+     * a valid image sits in the other slot would be a brick by
+     * another name. If the failed target was the pending image, the
+     * pending flag is cleared persistently so the corrupt image is
+     * not retried on every boot. */
     int check = image_check(target);
     if (check != 0) {
         int other = 1 - target;
         if (image_check(other) == 0) {
-            char kv[80];
-            int i = 0; const char *p;
-            p = "from="; while (*p) kv[i++] = *p++;
-            kv[i++] = slot_char(target);
-            p = " to="; while (*p) kv[i++] = *p++;
-            kv[i++] = slot_char(other);
-            p = (check == 1) ? " reason=bad_header" : " reason=bad_crc";
-            while (*p) kv[i++] = *p++;
-            kv[i] = 0;
-            console_stage("BOOT_ROLLBACK", kv);
+            emit_rollback(target, other, check == 1 ? "bad_header" : "bad_crc");
+            if (target == cfg->pending_slot) {
+                boot_config_t n = *cfg;
+                n.pending_slot = CONFIG_PENDING_NONE;
+                n.boot_count = 0;
+                boot_config_save(&st, &n);
+            }
             target = other;
         } else {
             console_stage("BOOT_RECOVERY_UART", NULL);
@@ -137,11 +157,9 @@ int main(void)
     }
 
     {
-        char kv[32];
-        int i = 0; const char *p = "slot=";
-        while (*p) kv[i++] = *p++;
-        kv[i++] = slot_char(target);
-        kv[i] = 0;
+        char kv[10];
+        kv[0] = 's'; kv[1] = 'l'; kv[2] = 'o'; kv[3] = 't'; kv[4] = '=';
+        kv[5] = slot_char(target); kv[6] = 0;
         console_stage("BOOT_JUMP", kv);
     }
     jump_to(target);

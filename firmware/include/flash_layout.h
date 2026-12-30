@@ -20,6 +20,8 @@
 #define CONFIG_PAGE_SIZE      0x8000u
 #define SLOT_A_ADDR           0x08020000u   /* sectors 4-5, 384 KB physical */
 #define SLOT_B_ADDR           0x08080000u   /* sector 6, 256 KB physical */
+#define SLOT_A_SIZE           0x60000u      /* sectors 4+5 */
+#define SLOT_B_SIZE           0x40000u      /* sector 6 */
 #define IMAGE_MAX_SIZE        0x40000u      /* usable image cap = smaller slot */
 #define LOG_REGION_ADDR       0x080C0000u   /* sector 7, 256 KB */
 #define LOG_REGION_SIZE       0x40000u

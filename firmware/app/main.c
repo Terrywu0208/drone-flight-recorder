@@ -21,6 +21,8 @@
 #include "record.h"
 #include "health.h"
 #include "flash_log.h"
+#include "boot_config.h"
+#include "ota_agent.h"
 #include "jitter.h"
 #include "flash_layout.h"
 
@@ -57,10 +59,39 @@ static jitter_t s_jitter;
 static volatile uint32_t s_samples, s_drops, s_records;
 static TaskHandle_t s_h_sensor, s_h_logger, s_h_health, s_h_telemetry;
 
-static void marker_hook(const char *name)
+/* Self-confirmation (M4): if this image is the pending slot, promote
+ * it to active after the boot self-check (sensor probe + one real
+ * compensated read + log init) has passed. Runs before the scheduler
+ * starts, so no other task is touching flash concurrently. A test
+ * fixture build (-DAPP_NO_CONFIRM) skips this to exercise rollback. */
+static void confirm_if_pending(void)
+{
+#ifndef APP_NO_CONFIRM
+    boot_config_state_t st;
+    if (boot_config_load(&st) != 0) return;
+    int my_slot = (APP_SLOT_CHAR == 'B') ? 1 : 0;
+    if (st.page.pending_slot != (uint8_t)my_slot) return;
+    boot_config_t n = st.page;
+    n.active_slot = (uint8_t)my_slot;
+    n.pending_slot = CONFIG_PENDING_NONE;
+    n.boot_count = 0;
+    n.flags = 0;
+    if (boot_config_save(&st, &n) == 0) {
+        console_puts("[STAGE] IMAGE_CONFIRMED slot=");
+        console_putc(APP_SLOT_CHAR);
+        console_puts("\n");
+    }
+#endif
+}
+
+static void marker_hook(const char *name, uint32_t done, uint32_t total)
 {
     console_puts("[PROGRESS] ");
     console_puts(name);
+    console_puts(" bytes_done=");
+    console_u32(done);
+    console_puts(" bytes_total=");
+    console_u32(total);
     console_puts("\n");
 }
 
@@ -251,11 +282,17 @@ int main(void)
     } else {
         console_puts("[STAGE] LOG_FAIL\n");
     }
-    console_puts("[STAGE] RTOS_START tasks=4 tick_hz=1000\n");
+    if (s_sensor_ok) {
+        bme280_reading_t first;
+        if (bme280_read(&s_dev, &first) == BME280_OK) confirm_if_pending();
+    }
+    ota_agent_init();
+    console_puts("[STAGE] RTOS_START tasks=5 tick_hz=1000\n");
     xTaskCreate(sensor_task, "sensor", 512, NULL, 3, &s_h_sensor);
     xTaskCreate(logger_task, "logger", 512, NULL, 2, &s_h_logger);
     xTaskCreate(health_task, "health", 384, NULL, 1, &s_h_health);
     xTaskCreate(telemetry_task, "telemetry", 512, NULL, 1, &s_h_telemetry);
+    xTaskCreate(ota_agent_task, "ota", 768, NULL, 1, NULL);
     vTaskStartScheduler();
     for (;;) { }
 }

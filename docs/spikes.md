@@ -132,3 +132,23 @@ now would measure a peripheral the design does not use. The first
 plausible consumer is UART OTA reception in M4; the probe (does
 `DMA.STM32DMA` move data for USART2 RX on this platform?) moves to the
 M4 design point. The interrupt+ring baseline is unaffected either way.
+
+## S3 — Resolution at the M4 design point (2026-12-30): decided, no probe
+
+The M4 OTA receiver is the consumer S3 was deferred for. The probe
+turns out to be unnecessary, for a reason the M4 work itself exposed:
+the OTA wire protocol is line-paced and receiver-polled, and the
+actual transport bottleneck in simulation is the test harness, not
+the guest CPU — the Renode terminal tester loses bytes when a whole
+line is written at once (the guest polls RX at 2 ms intervals), and
+char-paced writes are the reliable path. A DMA circular buffer would
+optimise a stage of the pipeline that is not the constraint, and its
+effect could not be measured honestly in this environment (the loss
+happens before the peripheral model, not inside it).
+
+Decision: OTA RX stays polled (2 ms poll in ota_agent_task). DMA is
+not adopted; the interrupt+ring baseline stands. This closes S3 as
+*decided without a probe*, deliberately: the spike existed to answer
+"would DMA help the real consumer?", and the consumer's measured
+bottleneck answers it. If a future milestone moves OTA to a
+hardware-paced transport, the probe question reopens.

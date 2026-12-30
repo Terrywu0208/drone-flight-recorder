@@ -7,3 +7,7 @@
 
 uint16_t crc16_ccitt(const uint8_t *data, size_t len);
 uint32_t crc32_ieee(const uint8_t *data, size_t len);
+/* Running-state variant (no init/final XOR): start at 0xFFFFFFFF,
+ * XOR with 0xFFFFFFFF at the end — equals crc32_ieee over the
+ * concatenation of all chunks. */
+uint32_t crc32_ieee_update(uint32_t crc, const uint8_t *data, size_t len);

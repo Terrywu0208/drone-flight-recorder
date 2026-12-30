@@ -6,6 +6,7 @@
 
 void console_init(void);            /* USART2 @ 115200, PA2/PA3 AF7 */
 void console_putc(char c);
+int console_getc_nonblock(void);   /* received byte or -1 (USART2 RX) */
 void console_puts(const char *s);
 void console_u32(uint32_t v);
 void console_hex(uint32_t v, int digits);

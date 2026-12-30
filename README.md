@@ -1,6 +1,6 @@
 # Fault-Tolerant Flight Data Recorder with Fail-Safe OTA Bootloader
 
-**STM32F4 / FreeRTOS — developed and tested entirely in simulation (Renode).**
+**STM32F746 / FreeRTOS — developed and tested entirely in simulation (Renode).**
 
 ## What is this, in plain words?
 
@@ -74,10 +74,20 @@ BME280.
 
 ## Status
 
-- 2026-12-28 — plan approved; repo created. No firmware code yet.
-- M0 spikes (Renode version pin, I2C bus choice, SysTick, DMA probe): 2027-01-06 – 01-08.
+- 2026-12-28 — plan approved; repo created.
+- M0/M1 — platform spikes (S1: F407 → F746 pivot, S2: TIM2 timebase)
+  and the BME280 driver, verified against Bosch's official driver as
+  a host oracle. Done.
+- M2 — FreeRTOS pipeline: 50 Hz sampling, jitter p50 0 µs / p99 1 µs
+  (simulated), sensor-freeze fault detection. Done.
+- M3 — flash layer + persistent log: two-phase commit records,
+  boot-scan recovery (123/123 records recovered across an in-simulator
+  reset), torn-write host model. Done.
+- M4 — dual-slot bootloader with persisted boot-count rollback and
+  UART OTA: 50/50 host power-cut cases land on a valid image, zero
+  bricks. Done.
+- M5 — full fault suite + telemetry validation + final numbers: next.
 - Trial gate (continue / buy hardware / schedule): 2027-01-19.
-- Simulation-complete target: end of February 2027.
 
 ## Licence
 

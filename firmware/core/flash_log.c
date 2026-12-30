@@ -10,7 +10,7 @@
 
 static flash_log_info_t s_info;
 static uint32_t s_append;                 /* offset within the sector */
-static void (*s_hook)(const char *name);
+static void (*s_hook)(const char *name, uint32_t done, uint32_t total);
 
 static int read_at(uint32_t off, void *buf, uint32_t len)
 {
@@ -147,7 +147,7 @@ const flash_log_info_t *flash_log_info(void)
     return &s_info;
 }
 
-void flash_log_set_marker_hook(void (*hook)(const char *name))
+void flash_log_set_marker_hook(void (*hook)(const char *name, uint32_t done, uint32_t total))
 {
     s_hook = hook;
 }
@@ -168,10 +168,10 @@ int flash_log_append(const record_t *rec)
      * a cut in phase 2 leaves CRC bytes erased/mismatched. */
     int rc = flash_if_program(LOG_BASE + s_append, frame, (uint32_t)n - RECORD_CRC_SIZE);
     if (rc == 0) {
-        if (s_hook) s_hook("WP_LOG_PRE_COMMIT");
+        if (s_hook) s_hook("WP_LOG_PRE_COMMIT", s_append, LOG_SIZE);
         rc = flash_if_program(LOG_BASE + s_append + (uint32_t)n - RECORD_CRC_SIZE,
                               frame + n - RECORD_CRC_SIZE, RECORD_CRC_SIZE);
-        if (rc == 0 && s_hook) s_hook("WP_LOG_POST_COMMIT");
+        if (rc == 0 && s_hook) s_hook("WP_LOG_POST_COMMIT", s_append + (uint32_t)n, LOG_SIZE);
     }
     if (rc != 0) {
         /* Skip past whatever partial bytes landed, so the next append

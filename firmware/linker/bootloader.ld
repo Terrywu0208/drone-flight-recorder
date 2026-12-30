@@ -8,6 +8,7 @@ MEMORY {
 SECTIONS {
     .isr_vector : { KEEP(*(.isr_vector)) } > FLASH
     .text : { *(.text*) *(.rodata*) } > FLASH
-    .data : { *(.data*) } > RAM AT > FLASH
+    .data : { _sdata = .; *(.data*) _edata = .; } > RAM AT > FLASH
+    _sidata = LOADADDR(.data);
     .bss : { _sbss = .; *(.bss*) *(COMMON) _ebss = .; } > RAM
 }

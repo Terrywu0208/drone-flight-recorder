@@ -37,8 +37,9 @@ const flash_log_info_t *flash_log_info(void);
 int flash_log_append(const record_t *rec);
 
 /* Write-progress markers (contract section 6): the hook receives
- * "WP_LOG_PRE_COMMIT" / "WP_LOG_POST_COMMIT" around the CRC commit. */
-void flash_log_set_marker_hook(void (*hook)(const char *name));
+ * "WP_LOG_PRE_COMMIT" / "WP_LOG_POST_COMMIT" around the CRC commit,
+ * with (bytes_done, bytes_total) = (append offset, sector size). */
+void flash_log_set_marker_hook(void (*hook)(const char *name, uint32_t done, uint32_t total));
 
 /* Sequential read-back over the recovered records. */
 typedef struct { uint32_t offset; } flash_log_iter_t;
