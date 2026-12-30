@@ -27,6 +27,11 @@ class ota_lib:
     def get_begin_line(self):
         return f"OTA_BEGIN {len(self.body)} {self.crc:08x} {self.version}"
 
+    def get_begin_line_bad_crc(self):
+        """OTA_BEGIN with a corrupted declared CRC: the device must
+        reject at OTA_END with OTA_VERIFY_FAIL reason=crc."""
+        return f"OTA_BEGIN {len(self.body)} {self.crc ^ 0xFF:08x} {self.version}"
+
     def get_line_count(self):
         return (len(self.body) + CHUNK - 1) // CHUNK
 

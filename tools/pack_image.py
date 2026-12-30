@@ -43,6 +43,8 @@ def main() -> None:
                     help="config page starts with this slot pending (OTA test fixtures)")
     ap.add_argument("--app-b-body", default=None,
                     help="override the slot-B body binary (test fixtures)")
+    ap.add_argument("--app-a-body", default=None,
+                    help="override the slot-A body binary (test fixtures)")
     ap.add_argument("--out", default=None, help="flash image output name (default flash_image.bin)")
     a = ap.parse_args()
     major, minor, patch = (int(x) for x in a.version.split("."))
@@ -51,7 +53,7 @@ def main() -> None:
     boot = open(f"{bd}/bootloader.bin", "rb").read()
     if len(boot) > 0x8000:
         raise SystemExit("bootloader exceeds its 32 KB sector")
-    img_a = image_file(open(f"{bd}/app_a.body.bin", "rb").read(), version, a.build_id)
+    img_a = image_file(open(a.app_a_body or f"{bd}/app_a.body.bin", "rb").read(), version, a.build_id)
     img_b = image_file(open(a.app_b_body or f"{bd}/app_b.body.bin", "rb").read(), version, a.build_id)
     open(f"{bd}/app_a.bin", "wb").write(img_a)
     open(f"{bd}/app_b.bin", "wb").write(img_b)

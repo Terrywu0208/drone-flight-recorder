@@ -9,6 +9,8 @@
 
 static uint8_t fake_regs[256];
 static int fake_bus_error;
+static int fake_fail_from_call;   /* >0: write_read calls from this one on fail */
+static int fake_call_count;
 
 static int fake_write(void *ctx, uint8_t addr, const uint8_t *data, uint32_t len)
 {
@@ -19,6 +21,8 @@ static int fake_write_read(void *ctx, uint8_t addr, uint8_t reg, uint8_t *data, 
 {
     (void)ctx; (void)addr;
     if (fake_bus_error) return -1;
+    fake_call_count++;
+    if (fake_fail_from_call > 0 && fake_call_count >= fake_fail_from_call) return -1;
     memcpy(data, fake_regs + reg, len);
     return 0;
 }
@@ -42,6 +46,8 @@ static void load_fake_calib(void)
     fake_regs[0xE6] = 0;
     fake_regs[0xE7] = 30;
     fake_bus_error = 0;
+    fake_fail_from_call = 0;
+    fake_call_count = 0;
 }
 
 static void load_fake_raw(uint32_t adc_p, uint32_t adc_t, uint32_t adc_h)
@@ -86,6 +92,20 @@ static void test_compensation_vectors(void)
     }
 }
 
+/* A bus that dies halfway through init (here: from the second
+ * calibration-block read on) must fail init cleanly — no
+ * half-initialised device that later produces plausible garbage. */
+static void test_partial_calib_read_fails_cleanly(void)
+{
+    load_fake_calib();
+    fake_fail_from_call = 3;   /* chip-id ok, block 1 ok, block 2 dies */
+    bme280_t dev;
+    TEST_ASSERT_NOT_EQUAL(0, bme280_init(&dev, &fake_bus));
+    fake_fail_from_call = 0;
+    fake_call_count = 0;
+    TEST_ASSERT_EQUAL(0, bme280_init(&dev, &fake_bus));
+}
+
 static void test_bus_error_propagates(void)
 {
     load_fake_calib();
@@ -106,5 +126,6 @@ void suite_bme280(void)
 {
     RUN_TEST(test_compensation_vectors);
     RUN_TEST(test_bus_error_propagates);
+    RUN_TEST(test_partial_calib_read_fails_cleanly);
     RUN_TEST(test_bad_chip_id_rejected);
 }

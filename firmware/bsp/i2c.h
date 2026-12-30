@@ -9,6 +9,15 @@
 #define I2C_ERR_NACK (-2)
 
 void i2c_init(void);
+/* Cumulative count of failed transactions (timeout or NACK). The
+ * health layer turns consecutive failures into sensor_no_data; this
+ * counter is the audit trail. */
+uint32_t i2c_error_count(void);
+/* Bus recovery after a timeout: 9 SCL pulses with SDA released, then
+ * a STOP, then peripheral re-init. For a slave stuck mid-byte holding
+ * SDA low. Called automatically on I2C_ERR_TIMEOUT; the failed
+ * transaction itself is NOT retried (retry policy is the caller's). */
+void i2c_bus_recover(void);
 /* Write len bytes to 7-bit address addr7, then STOP. */
 int i2c_write(uint8_t addr7, const uint8_t *data, uint32_t len);
 /* Combined transaction: write 1 register byte, repeated START, read len

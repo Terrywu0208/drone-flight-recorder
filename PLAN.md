@@ -126,7 +126,7 @@ UART console: telemetry out, log_dump out, OTA in (mutually exclusive modes, exp
 - Acceptance: N=50 simulated update interruptions at hook-defined points (before erase / mid-program / after program / before confirm / after confirm) -> rollback or valid boot in 50/50, zero bricks (simulated, honestly labelled — see 5.3); bad-CRC image never boots.
 - Telemetry framing decision (the open M4 question from section 3): framed text stays. The UART became a text command channel for OTA in M4; a binary MAVLink encoder on the same wire would complicate the line protocol for no measured benefit. The C-side MAVLink encoder — designated first cut — is cut.
 
-**M5 Fault suite + telemetry validation (Feb 15-28, ~20h)**
+**M5 Fault suite + telemetry validation (Feb 15-28, ~20h) — DONE 2026-12-30 (docs/measurements/m5-final-numbers.md, m5-validation.md; docs/fault-injection.md)**
 - Full fault-injection suite automated in Robot + host tests (section 4.2).
 - telemetry_monitor: live PX4 SITL (SIH, headless) via pymavlink on 14540 + ULog replay via pyulog from logs.px4.io samples; shared internal record model; anomaly flags (stuck baro/gps via PX4 failure injection on the SITL side; gaps/stuck in replayed logs).
 - Final measurement pass: fill the three closing numbers (section 6) and update resume bullets with real simulated numbers only.

@@ -18,6 +18,8 @@
 #define GPIOB_BASE 0x40020400u
 #define GPIO_MODER(b)  REG32((b) + 0x00)
 #define GPIO_OTYPER(b) REG32((b) + 0x04)
+#define GPIO_ODR(b)    REG32((b) + 0x14)
+#define GPIO_BSRR(b)   REG32((b) + 0x18)
 #define GPIO_AFRL(b)   REG32((b) + 0x20)
 #define GPIO_AFRH(b)   REG32((b) + 0x24)
 

@@ -155,6 +155,12 @@ static void logger_task(void *arg)
     (void)arg;
     int last_fault = 0;
     for (;;) {
+#ifdef TEST_STALL_LOGGER
+        /* M5 fault-injection build (PLAN 4.2): the logger wedges on
+         * purpose. The ring fills, the sensor task's drop counter
+         * must climb — loss is counted, never silent. */
+        vTaskDelay(portMAX_DELAY);
+#endif
         sample_t s;
         int got = 0;
         while (ring_buffer_read(&s_queue, (uint8_t *)&s, sizeof s) == sizeof s) {

@@ -40,11 +40,40 @@ Modules (one responsibility each, details in `docs/modules/`):
 
 ## How to run the demo
 
-Status: **M0 (environment + fidelity spikes) starts 2027-01-06.** The one-command
-Renode demo (`.resc` script) lands at the end of M0 and will be documented here.
-Planned flow: cross-build the ELF → `renode scripts/demo.resc` → watch the UART
-console produce compensated temperature / pressure / humidity from the simulated
-BME280.
+```sh
+make ci            # host tests, cross-build, Renode suites, scripted verifications
+make sim-install   # one-time: install the platform overlays into your Renode tree
+renode --console --disable-xwt
+#   (monitor) include @sim/scripts/load.resc   — boots bootloader -> app end to end
+#   (monitor) start                            — watch the UART marker stream:
+#   BOOT_START, BOOT_CONFIG, BOOT_JUMP, APP_START, SENSOR_PROBE_OK,
+#   LOG_READY, RTOS_START, SAMPLE_LOOP_START, then 1 Hz STATS lines.
+make faults        # the fault-injection suite on its own
+make test-image    # build a synthetic flash-log image and decode it with log_dump
+```
+
+## Measurements (simulated — Renode virtual time)
+
+- **Sampling:** 50.00 samples/s sustained, 0 drops in healthy runs;
+  task period jitter p50 = 0 µs / p99 = 1 µs.
+- **Power cut during logging:** at most the one in-flight record is
+  lost (host torn-write model); 0 committed records lost across
+  in-simulator resets; logging resumes within the same boot (≤ ~1 s).
+- **Power cut during OTA:** 50/50 defined cut points end on a valid
+  image, 0 bricks (host matrix) + in-simulator confirm/rollback
+  scenarios pass.
+- Method notes and per-venue splits: `docs/measurements/` (start
+  with `m5-final-numbers.md`). Telemetry rules validated against
+  real PX4 flight logs: `docs/measurements/m5-validation.md`.
+
+## Fault-injection results
+
+Every fault in the PLAN 4.2 list was injected and the behaviour
+verified — sensor freeze, NACK, torn writes, corrupt images, task
+stall, power cuts in logging and in OTA. The full table with venues
+and evidence: `docs/fault-injection.md`. Headline: loss is always
+bounded and counted; no fault produces a hang, a corrupt record, or
+a bricked device.
 
 ## Suggested reading order
 
@@ -67,8 +96,11 @@ BME280.
   clears-bits, torn writes at a chosen offset). Results from the two venues are
   reported on separate lines and never merged.
 - Bus lockup / stuck-SDA cannot be modelled by stock Renode (no pin-level bus
-  model), so driver timeout/recovery logic is covered by host unit tests and is
-  labelled as host-tested.
+  model). The driver's waits are bounded polls (a timeout is an error, never a
+  hang — the NACK path is exercised live in simulation), and the 9-pulse bus
+  recovery is implemented and code-reviewed but, honestly, not simulated:
+  no pin-level model exists to simulate it against. See
+  `docs/fault-injection.md`.
 - Renode is not cycle-accurate: timing numbers are Renode virtual time under the
   documented simulated clock tree (see `docs/spikes.md`), not hardware timing.
 
@@ -86,6 +118,10 @@ BME280.
 - M4 — dual-slot bootloader with persisted boot-count rollback and
   UART OTA: 50/50 host power-cut cases land on a valid image, zero
   bricks. Done.
+- M5 — full fault suite (`make faults`), telemetry rules validated
+  against real PX4 flight logs, final numbers measured and recorded.
+  Done — the simulation phase is complete; what remains is the
+  2027-01-19 hardware decision.
 - M5 — full fault suite + telemetry validation + final numbers: next.
 - Trial gate (continue / buy hardware / schedule): 2027-01-19.
 

@@ -75,6 +75,15 @@ $(BUILD)/app_a.body.bin: $(BUILD)/app_a.elf
 $(BUILD)/app_b.body.bin: $(BUILD)/app_b.elf
 	$(OBJCOPY) -O binary $< $@
 
+$(BUILD)/app_stall.elf: firmware/app/main.c $(CORE_SRC) $(BSP_SRC) $(RTOS_SRC) firmware/app/FreeRTOSConfig.h firmware/drivers/bme280/bme280.c firmware/drivers/bme280/bme280_i2c.c firmware/drivers/flash_if/flash_if.c $(APP_STARTUP) firmware/linker/app_slotA.ld | $(BUILD)
+	$(CC) $(CFLAGS) $(RTOS_INC) -DAPP_SLOT_CHAR=\"'A'\" -DTEST_STALL_LOGGER -T firmware/linker/app_slotA.ld $(LDFLAGS) -o $@ firmware/app/main.c firmware/app/ota_agent.c $(CORE_SRC) $(BSP_SRC) $(RTOS_SRC) firmware/drivers/bme280/bme280.c firmware/drivers/bme280/bme280_i2c.c firmware/drivers/flash_if/flash_if.c $(APP_STARTUP) -lgcc
+
+$(BUILD)/app_stall.body.bin: $(BUILD)/app_stall.elf
+	$(OBJCOPY) -O binary $< $@
+
+$(BUILD)/flash_image_stall.bin: $(BUILD)/bootloader.bin $(BUILD)/app_stall.body.bin $(BUILD)/app_b.body.bin tools/pack_image.py
+	$(PYTHON) tools/pack_image.py --build-dir $(BUILD) --version $(VERSION) --app-a-body $(BUILD)/app_stall.body.bin --out $(BUILD)/flash_image_stall.bin
+
 $(BUILD)/flash_image.bin: $(BUILD)/bootloader.bin $(BUILD)/app_a.body.bin $(BUILD)/app_b.body.bin tools/pack_image.py
 	$(PYTHON) tools/pack_image.py --build-dir $(BUILD) --version $(VERSION)
 
@@ -109,16 +118,17 @@ sim-install:
 smoke: $(BUILD)/flash_image.bin $(BUILD)/flash_image_corrupt_a_body.bin $(BUILD)/flash_image_corrupt_a_magic.bin $(BUILD)/ota_image.bin sim-install
 	@printf '*** Variables ***\n$${BUILD_DIR}    %s\n' "$(abspath $(BUILD))" > $(BUILD)/paths.robot
 	mkdir -p $(BUILD)/robot
-	cd $(BUILD)/robot && $(RENODE_TEST) ../../tests/renode/smoke.robot ../../tests/renode/rollback.robot ../../tests/renode/ota.robot
+	cd $(BUILD)/robot && $(RENODE_TEST) ../../tests/renode/smoke.robot ../../tests/renode/rollback.robot ../../tests/renode/ota.robot ../../tests/renode/faults.robot
 
 # ---- ci -----------------------------------------------------------------------
 ci: test-host all smoke verify-recovery verify-boot-flow
 	$(PYTHON) tools/results_json.py --build-dir $(BUILD) --renode-version $(PINNED_RENODE) --version $(VERSION)
 	@echo "make ci: OK (host tests + build + Renode smoke; see $(BUILD)/results.json)"
 
-faults:
-	@echo "make faults: not implemented yet (fault suite lands in M5)" >&2
-	@exit 1
+faults: test-host $(BUILD)/flash_image.bin $(BUILD)/flash_image_stall.bin $(BUILD)/ota_image.bin sim-install
+	@printf '*** Variables ***\n$${BUILD_DIR}    %s\n' "$(abspath $(BUILD))" > $(BUILD)/paths.robot
+	mkdir -p $(BUILD)/robot
+	cd $(BUILD)/robot && $(RENODE_TEST) ../../tests/renode/faults.robot
 
 clean:
 	rm -rf $(BUILD)
