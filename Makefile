@@ -18,20 +18,25 @@ BUILD    := build
 VERSION  := 0.1.0
 BUILD_ID_STR ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo dev)
 
-CFLAGS := -mcpu=cortex-m7 -mthumb -O1 -g -Wall -Wextra -std=c11 \
+CFLAGS := -mcpu=cortex-m7 -mthumb -mfpu=fpv5-d16 -mfloat-abi=hard -O1 -g -Wall -Wextra -std=c11 \
           -Ifirmware/include -Ifirmware/bsp -Ifirmware/core \
-          -Ifirmware/drivers/bme280 -ffunction-sections -fdata-sections
+          -Ifirmware/drivers/bme280 -Ifirmware/drivers/flash_if -ffunction-sections -fdata-sections
 LDFLAGS := -nostdlib -Wl,--gc-sections
 
-CORE_SRC := firmware/core/ring_buffer.c firmware/core/crc.c firmware/core/record.c
-BSP_SRC  := firmware/bsp/console.c firmware/bsp/i2c.c firmware/bsp/string_min.c
+CORE_SRC := firmware/core/ring_buffer.c firmware/core/crc.c firmware/core/record.c firmware/core/health.c firmware/core/jitter.c firmware/core/flash_log.c
+BSP_SRC  := firmware/bsp/console.c firmware/bsp/i2c.c firmware/bsp/string_min.c firmware/bsp/timebase.c firmware/bsp/fault.c
+RTOS_SRC := firmware/third_party/freertos/tasks.c firmware/third_party/freertos/queue.c \
+            firmware/third_party/freertos/list.c firmware/third_party/freertos/portable/GCC_ARM_CM7/port.c \
+            firmware/third_party/freertos/portable/MemMang/heap_4.c
+RTOS_INC := -Ifirmware/third_party/freertos/include -Ifirmware/third_party/freertos/portable/GCC_ARM_CM7 -Ifirmware/app
+APP_STARTUP := firmware/bsp/startup_app.s
 STARTUP  := firmware/bsp/startup.s
 
 RENODE_TEST ?= renode-test
 RENODE_HOME ?= $(shell dirname $(RENODE_TEST))
 PINNED_RENODE := $(shell head -1 sim/renode.version)
 
-.PHONY: all ci test-host faults clean smoke sim-install
+.PHONY: all ci test-host faults clean smoke sim-install verify-recovery test-image
 all: $(BUILD)/flash_image.bin
 
 # ---- cross build ------------------------------------------------------------
@@ -41,11 +46,11 @@ $(BUILD):
 $(BUILD)/bootloader.elf: firmware/boot/bootloader.c $(CORE_SRC) firmware/bsp/console.c $(STARTUP) firmware/linker/bootloader.ld | $(BUILD)
 	$(CC) $(CFLAGS) -DBUILD_ID_STR='"$(BUILD_ID_STR)"' -T firmware/linker/bootloader.ld $(LDFLAGS) -o $@ firmware/boot/bootloader.c firmware/core/crc.c firmware/bsp/console.c firmware/bsp/string_min.c $(STARTUP) -lgcc
 
-$(BUILD)/app_a.elf: firmware/app/main.c $(CORE_SRC) $(BSP_SRC) firmware/drivers/bme280/bme280.c firmware/drivers/bme280/bme280_i2c.c $(STARTUP) firmware/linker/app_slotA.ld | $(BUILD)
-	$(CC) $(CFLAGS) -DAPP_SLOT_CHAR="'A'" -T firmware/linker/app_slotA.ld $(LDFLAGS) -o $@ firmware/app/main.c $(CORE_SRC) $(BSP_SRC) firmware/drivers/bme280/bme280.c firmware/drivers/bme280/bme280_i2c.c $(STARTUP) -lgcc
+$(BUILD)/app_a.elf: firmware/app/main.c $(CORE_SRC) $(BSP_SRC) $(RTOS_SRC) firmware/app/FreeRTOSConfig.h firmware/drivers/bme280/bme280.c firmware/drivers/bme280/bme280_i2c.c firmware/drivers/flash_if/flash_if.c $(APP_STARTUP) firmware/linker/app_slotA.ld | $(BUILD)
+	$(CC) $(CFLAGS) $(RTOS_INC) -DAPP_SLOT_CHAR="'A'" -T firmware/linker/app_slotA.ld $(LDFLAGS) -o $@ firmware/app/main.c $(CORE_SRC) $(BSP_SRC) $(RTOS_SRC) firmware/drivers/bme280/bme280.c firmware/drivers/bme280/bme280_i2c.c firmware/drivers/flash_if/flash_if.c $(APP_STARTUP) -lgcc
 
-$(BUILD)/app_b.elf: firmware/app/main.c $(CORE_SRC) $(BSP_SRC) firmware/drivers/bme280/bme280.c firmware/drivers/bme280/bme280_i2c.c $(STARTUP) firmware/linker/app_slotB.ld | $(BUILD)
-	$(CC) $(CFLAGS) -DAPP_SLOT_CHAR="'B'" -T firmware/linker/app_slotB.ld $(LDFLAGS) -o $@ firmware/app/main.c $(CORE_SRC) $(BSP_SRC) firmware/drivers/bme280/bme280.c firmware/drivers/bme280/bme280_i2c.c $(STARTUP) -lgcc
+$(BUILD)/app_b.elf: firmware/app/main.c $(CORE_SRC) $(BSP_SRC) $(RTOS_SRC) firmware/app/FreeRTOSConfig.h firmware/drivers/bme280/bme280.c firmware/drivers/bme280/bme280_i2c.c firmware/drivers/flash_if/flash_if.c $(APP_STARTUP) firmware/linker/app_slotB.ld | $(BUILD)
+	$(CC) $(CFLAGS) $(RTOS_INC) -DAPP_SLOT_CHAR="'B'" -T firmware/linker/app_slotB.ld $(LDFLAGS) -o $@ firmware/app/main.c $(CORE_SRC) $(BSP_SRC) $(RTOS_SRC) firmware/drivers/bme280/bme280.c firmware/drivers/bme280/bme280_i2c.c firmware/drivers/flash_if/flash_if.c $(APP_STARTUP) -lgcc
 
 $(BUILD)/%.bin: $(BUILD)/%.elf
 	$(OBJCOPY) -O binary $< $@
@@ -67,10 +72,11 @@ $(BUILD)/flash_image_corrupt_a_magic.bin: $(BUILD)/flash_image.bin tools/corrupt
 # ---- host unit tests ---------------------------------------------------------
 HOST_TEST_SRC := tests/host/test_main.c tests/host/test_ring_buffer.c \
                  tests/host/test_crc.c tests/host/test_record.c \
-                 tests/host/test_bme280.c tests/host/unity/unity.c \
-                 $(CORE_SRC) firmware/drivers/bme280/bme280.c
+                 tests/host/test_bme280.c tests/host/test_health_jitter.c tests/host/unity/unity.c \
+                 $(CORE_SRC) firmware/drivers/bme280/bme280.c \
+                 tests/host/test_flash.c firmware/drivers/flash_if/flash_if.c
 $(BUILD)/host_tests: $(HOST_TEST_SRC) | $(BUILD)
-	$(HOSTCC) -std=c11 -Wall -Wextra -Itests/host/unity -Ifirmware/include -Ifirmware/core -Ifirmware/drivers/bme280 -o $@ $(HOST_TEST_SRC)
+	$(HOSTCC) -std=c11 -Wall -Wextra -Itests/host/unity -Ifirmware/include -Ifirmware/core -Ifirmware/drivers/bme280 -Ifirmware/drivers/flash_if -Ifirmware/core -DFLASH_IF_HOST -o $@ $(HOST_TEST_SRC)
 
 test-host: $(BUILD)/host_tests
 	$(PYTHON) tests/host/run_tests.py $(BUILD)/host_tests $(BUILD)/test-results.xml
@@ -91,7 +97,7 @@ smoke: $(BUILD)/flash_image.bin $(BUILD)/flash_image_corrupt_a_body.bin $(BUILD)
 	cd $(BUILD)/robot && $(RENODE_TEST) ../../tests/renode/smoke.robot ../../tests/renode/rollback.robot
 
 # ---- ci -----------------------------------------------------------------------
-ci: test-host all smoke
+ci: test-host all smoke verify-recovery
 	$(PYTHON) tools/results_json.py --build-dir $(BUILD) --renode-version $(PINNED_RENODE) --version $(VERSION)
 	@echo "make ci: OK (host tests + build + Renode smoke; see $(BUILD)/results.json)"
 
@@ -101,3 +107,14 @@ faults:
 
 clean:
 	rm -rf $(BUILD)
+
+RENODE ?= $(dir $(RENODE_TEST))renode
+verify-recovery: $(BUILD)/flash_image.bin sim-install
+	RENODE=$(RENODE) sh sim/scripts/verify_log_recovery.sh
+
+$(BUILD)/log_image_gen: tools/log_image_gen.c firmware/core/flash_log.c firmware/core/record.c firmware/core/crc.c firmware/drivers/flash_if/flash_if.c | $(BUILD)
+	$(HOSTCC) -std=c11 -Wall -Wextra -DFLASH_IF_HOST -Ifirmware/include -Ifirmware/core -Ifirmware/drivers/flash_if -o $@ $^
+
+test-image: $(BUILD)/log_image_gen
+	$(BUILD)/log_image_gen $(BUILD)/test_flash_image.bin
+	$(PYTHON) tools/log_dump.py $(BUILD)/test_flash_image.bin

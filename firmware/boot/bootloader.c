@@ -82,7 +82,7 @@ static void announce_config(const boot_config_t *c, int have_config)
 
 static void jump_to(int slot)
 {
-    uint32_t base = slot_base(slot) + IMAGE_HEADER_SIZE;
+    uint32_t base = slot_base(slot) + IMAGE_VECTOR_OFFSET;  /* VTOR alignment, see flash_layout.h */
     const uint32_t *vec = (const uint32_t *)base;
     SCB_VTOR = base;
     __asm volatile ("msr msp, %0" :: "r"(vec[0]));

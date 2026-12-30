@@ -26,9 +26,17 @@
 #define LOG_SECTOR_SIZE       0x40000u      /* one F746 sector in the log region */
 
 /* ---- image header: first 32 bytes of each slot ----
- * The application vector table starts at slot_base + IMAGE_HEADER_SIZE. */
+ * The application vector table starts at slot_base + IMAGE_VECTOR_OFFSET,
+ * NOT right after the header: Cortex-M VTOR requires the table base to be
+ * aligned to the table size (at least 128 bytes), and the low VTOR bits
+ * are reserved — a table at +32 is silently re-based to +0 by hardware
+ * (and by the Renode CPU model). Found the hard way in M2: the bare-metal
+ * skeleton used no interrupts, so nothing noticed until the FreeRTOS
+ * handler-installation assert fired. Bytes 32..127 are zero padding and
+ * are part of the CRC-covered body. */
 #define IMAGE_MAGIC           0x31465244u   /* "DFR1" little-endian */
 #define IMAGE_HEADER_SIZE     32u
+#define IMAGE_VECTOR_OFFSET   128u  /* >= VTOR alignment; header + zero padding */
 typedef struct {
     uint32_t magic;        /* +0  IMAGE_MAGIC */
     uint32_t version;      /* +4  semantic version packed: major<<16|minor<<8|patch */

@@ -2,7 +2,9 @@
 """Assemble flash artefacts (interface contract item 2/4).
 
 Inputs : build/bootloader.bin, build/app_a.body.bin, build/app_b.body.bin
-Outputs: build/app_a.bin / build/app_b.bin  (32-byte image header + body)
+Outputs: build/app_a.bin / build/app_b.bin  (32-byte header + 96 zero pad + body;
+           the vector table lands at +128 for VTOR alignment — the pad is part of
+           the CRC-covered body)
          build/flash_image.bin              (full 1 MB flash image:
            bootloader @ sector0, initial config page A @ sector1
            (generation=1, active=A, pending=none), slot images in place)
@@ -19,6 +21,7 @@ SLOT_A_OFF, SLOT_B_OFF = 0x20000, 0x80000
 IMAGE_MAX = 0x40000
 
 def image_file(body: bytes, version: int, build_id: int) -> bytes:
+    body = bytes(96) + body          # pad: vector table must sit at +128
     if len(body) > IMAGE_MAX - 32:
         raise SystemExit(f"image body too large: {len(body)} > {IMAGE_MAX - 32}")
     crc = zlib.crc32(body) & 0xFFFFFFFF

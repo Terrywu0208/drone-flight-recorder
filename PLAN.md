@@ -98,7 +98,7 @@ UART console: telemetry out, log_dump out, OTA in (mutually exclusive modes, exp
 - Renode pinned install, target .repl boots a hello-world ELF, UART analyzer + Robot smoke test green. **[Agent-side done early, 2026-12-29: Renode 1.16.1 pinned, hello + stress ELFs green on the F746 platform.]**
 - Spike S1 (I2C): 1000x repeated BME280 write->read on each candidate bus/version combo; pick the clean combo, document it. **[DONE 2026-12-29: F4 controller model disqualified (FinishTransmission), F7 passes 1000x/0 fails; target moved to STM32F746 — `docs/spikes.md`.]**
 - Spike S2 (clock): confirm SysTick/virtual-time behaviour; record the simulated clock tree. **[DONE 2026-12-30: SysTick 216 MHz; TIM2 verified counting (PSC=9 -> 1 MHz timebase decision) — `docs/spikes.md`.]**
-- Spike S3 (DMA, time-boxed 2h): circular mode + HT/TC interrupt probe. Result is a yes/no note, not code the design depends on. **[Deferred to M2 design point by manager decision 2026-12-29.]**
+- Spike S3 (DMA, time-boxed 2h): circular mode + HT/TC interrupt probe. Result is a yes/no note, not code the design depends on. **[Deferred to the M4 design point, decided 2026-12-30: no DMA consumer exists in the M2 architecture; first plausible consumer is UART OTA — see `docs/spikes.md`.]**
 - Daily 30-min Embedded C drills run inside this phase (volatile, bit ops, struct padding, ring buffer) — drills produce the ring_buffer module, not throwaway exercises.
 - Acceptance: spikes written up in `docs/spikes.md` with pass/fail evidence; hello + BME280 chip-ID read over UART.
 
@@ -107,7 +107,7 @@ UART console: telemetry out, log_dump out, OTA in (mutually exclusive modes, exp
 - Host unit tests: compensation against datasheet worked example values; driver against fake bus (incl. NACK path).
 - Acceptance: simulated values set via Renode properties round-trip through the C compensation to within datasheet tolerance; chip ID 0x60 checked at boot; NACK (sensor registered at wrong address / omitted) produces a clean error, not a hang.
 
-**M2 FreeRTOS pipeline + first fault (Jan 13-19, ~14h + gate)**
+**M2 FreeRTOS pipeline + first fault — DONE 2026-12-30 (guide: `docs/guides/m2-freertos-pipeline.md`; measurements: `docs/measurements/m2-pipeline.md`)**
 - FreeRTOS (pinned V11.x, ARM_CM4F, heap_4) with sensor/logger/telemetry tasks + ring; jitter + drop instrumentation (counters exported over UART).
 - Fault injection #1: sensor freeze (stop property updates) -> health_task detects within a bounded window, logs fault record, system keeps logging the fault state instead of hanging.
 - Acceptance: 10-minute virtual run, sample rate / drop count / jitter p50/p99 measured (simulated) and recorded in `docs/measurements/`; freeze fault detected and logged; Robot suite covers boot banner + sample output + freeze detection.
@@ -115,7 +115,7 @@ UART console: telemetry out, log_dump out, OTA in (mutually exclusive modes, exp
 
 ### Phase 1 — Simulation-complete (Jan 20 – Feb 28, ~55-65h)
 
-**M3 Flash log + power-cut honesty layer (Jan 20 – Feb 2, ~16h)**
+**M3 flash layer + log storage — DONE 2026-12-30 (guide: `docs/guides/m3-flash-log.md`; measurements: `docs/measurements/m3-flash-log.md`)**
 - flash_if with two backends: (i) Renode flash controller, (ii) fault-injecting backend (host + in-sim mock) that models sector erase, program-only-clears-bits, and torn writes at a chosen byte offset.
 - flash_log circular append + scan-on-boot recovery; log_dump host tool.
 - Acceptance: cut-at-N-points test (section 5.3) — data loss bounded to at most the uncommitted tail, quantified: max records lost + recovery time (simulated); host tests prove torn-commit recovery.

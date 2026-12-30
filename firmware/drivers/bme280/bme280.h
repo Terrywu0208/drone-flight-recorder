@@ -45,7 +45,12 @@ typedef struct {
 } bme280_calib_t;
 
 typedef struct {
-    const bme280_bus_t *bus;
+    bme280_bus_t bus;   /* stored BY VALUE: the caller may pass a temporary;
+                         * retaining its address would dangle (found in M2:
+                         * a bus local to main() was clobbered by exception
+                         * frames on the main stack after the scheduler started,
+                         * and the first in-task read jumped through a garbage
+                         * function pointer -> UsageFault INVSTATE). */
     bme280_calib_t calib;
     int32_t t_fine;              /* valid after a temperature compensation */
 } bme280_t;
@@ -61,6 +66,10 @@ typedef struct {
 int bme280_init(bme280_t *dev, const bme280_bus_t *bus);
 
 /* Burst-read the data registers and compensate all three channels. */
+/* One raw burst read: uncompensated ADC counts. The application keys
+ * sensor-freeze detection on these (see core/health). */
+int bme280_read_raw(bme280_t *dev, uint32_t *adc_p, uint32_t *adc_t, uint32_t *adc_h);
+
 int bme280_read(bme280_t *dev, bme280_reading_t *out);
 
 /* Pure compensation, exposed for host tests: unpack is separate so tests

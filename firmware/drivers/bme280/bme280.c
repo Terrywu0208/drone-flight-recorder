@@ -11,7 +11,7 @@ static int16_t  get_s16(const uint8_t *p) { return (int16_t)get_u16(p); }
 
 int bme280_init(bme280_t *dev, const bme280_bus_t *bus)
 {
-    dev->bus = bus;
+    dev->bus = *bus;
     uint8_t id = 0;
     if (bus->write_read(bus->ctx, BME280_ADDR7, REG_CHIP_ID, &id, 1) != 0)
         return BME280_ERR_BUS;
@@ -122,14 +122,22 @@ void bme280_compensate(const bme280_calib_t *calib, uint32_t adc_p,
     out->hum_rh_x1024 = compensate_hum(calib, t_fine, adc_h);
 }
 
-int bme280_read(bme280_t *dev, bme280_reading_t *out)
+int bme280_read_raw(bme280_t *dev, uint32_t *adc_p, uint32_t *adc_t, uint32_t *adc_h)
 {
     uint8_t raw[8];
-    if (dev->bus->write_read(dev->bus->ctx, BME280_ADDR7, REG_DATA, raw, sizeof raw) != 0)
+    if (dev->bus.write_read(dev->bus.ctx, BME280_ADDR7, REG_DATA, raw, sizeof raw) != 0)
         return BME280_ERR_BUS;
-    uint32_t adc_p = ((uint32_t)raw[0] << 12) | ((uint32_t)raw[1] << 4) | (raw[2] >> 4);
-    uint32_t adc_t = ((uint32_t)raw[3] << 12) | ((uint32_t)raw[4] << 4) | (raw[5] >> 4);
-    uint32_t adc_h = ((uint32_t)raw[6] << 8) | raw[7];
+    *adc_p = ((uint32_t)raw[0] << 12) | ((uint32_t)raw[1] << 4) | (raw[2] >> 4);
+    *adc_t = ((uint32_t)raw[3] << 12) | ((uint32_t)raw[4] << 4) | (raw[5] >> 4);
+    *adc_h = ((uint32_t)raw[6] << 8) | raw[7];
+    return BME280_OK;
+}
+
+int bme280_read(bme280_t *dev, bme280_reading_t *out)
+{
+    uint32_t adc_p, adc_t, adc_h;
+    if (bme280_read_raw(dev, &adc_p, &adc_t, &adc_h) != BME280_OK)
+        return BME280_ERR_BUS;
     int32_t t_fine = 0;
     out->temp_c_x100 = compensate_temp(&dev->calib, adc_t, &t_fine);
     dev->t_fine = t_fine;

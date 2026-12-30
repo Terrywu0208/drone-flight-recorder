@@ -60,3 +60,21 @@
 #define SYST_CSR REG32(0xE000E010)
 #define SYST_RVR REG32(0xE000E014)
 #define SYST_CVR REG32(0xE000E018)
+
+/* TIM2 (general-purpose timer, APB1) */
+#define TIM2_BASE 0x40000000u
+#define TIM2_CR1  REG32(TIM2_BASE + 0x00)
+#define TIM2_DIER REG32(TIM2_BASE + 0x0C)
+#define TIM2_SR   REG32(TIM2_BASE + 0x10)
+#define TIM2_EGR  REG32(TIM2_BASE + 0x14)
+#define TIM2_CNT  REG32(TIM2_BASE + 0x24)
+#define TIM2_PSC  REG32(TIM2_BASE + 0x28)
+#define TIM2_ARR  REG32(TIM2_BASE + 0x2C)
+#define TIM_CR1_CEN (1u << 0)
+#define TIM_DIER_UIE (1u << 0)
+#define TIM_SR_UIF (1u << 0)
+#define TIM_EGR_UG (1u << 0)
+
+/* NVIC (external interrupt controller) */
+#define NVIC_ISER(n) REG32(0xE000E100 + 4u * (n))
+#define NVIC_IPR8(n) (*(volatile uint8_t *)(0xE000E400 + (n)))

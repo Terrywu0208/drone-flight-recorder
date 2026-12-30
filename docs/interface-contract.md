@@ -1,12 +1,43 @@
 # Interface contract with P3 (HIL/CI test farm)
 
-Version 0.3 — 2026-12-29. v0.1 2026-12-28, in response to P3's interface
+Version 0.5 — 2026-12-30. v0.1 2026-12-28, in response to P3's interface
 requirements list. v0.2 changes sections 5 and 7 only: target platform moved
 STM32F407 → STM32F746 after spike S1 (flash addresses changed accordingly;
 BME280 platform info is now a live conclusion, not provisional).
+v0.4 (2026-12-30): two changes. (1) **Image layout**: the application
+vector table moved from slot+32 to slot+128 (Cortex-M VTOR alignment;
+found by the FreeRTOS handler-installation assert). The 32-byte header is
+unchanged; 96 zero pad bytes follow it and are part of the CRC-covered
+body, so image_length grew by 96 and body offsets shifted by +96 — a
+corruption fixture that flips a body byte should aim past offset
+slot+128 (this repo's `tools/corrupt_image.py` now flips slot+128+0x40).
+(2) `[STAGE] RTOS_START` is now emitted (M2 delivered).
 v0.3 (2026-12-29): sections 1, 2, 3 and 6 are now **implemented**, ahead of
 their original milestones, at P3's request — see the implementation status
 box at the end of this document for what exactly is live, what is skeleton,
+v0.4 clarification (2026-12-30, no behaviour change): the sensor-stale
+detector works on raw ADC values — 250 consecutive identical raw reads
+(5.0 s at 50 Hz) latch `sensor_stale`, by design. A real BME280's raw
+output always dithers in the low bits, so a live sensor never trips it;
+the Renode model's property-fed values are perfectly static, so **a
+static property feed in simulation WILL trip the fault after ~5 s, and
+that is a true positive, not a false alarm**. Scenarios that want a
+healthy run must vary the properties (any of Temperature / Pressure /
+Humidity) at least once per 5 s window; scenarios that stop varying
+them are, by definition, staging the freeze fault. The detector will
+not be relaxed under a simulation flag — firmware behaviour is
+identical in both venues.
+v0.5 (2026-12-30): two notes. (1) LOG_READY is now emitted (M3), as
+`[STAGE] LOG_READY gen=<g> recovered=<n> erase_count=<e>` (this is the exact field set; it supersedes the provisional format sketched in uart-protocol.md before M3), plus the
+first write-progress markers WP_LOG_PRE_COMMIT / WP_LOG_POST_COMMIT.
+(2) **Reset mechanics corrected**: this Renode build registers no
+reset macro by itself, so a bare `machine Reset` zeroes PC/SP and
+halts the CPU. `sim/scripts/load.resc` now defines `macro reset`
+(re-loads the bootloader ELF, re-vectoring the CPU; flash contents
+survive). With it, `machine Reset` behaves as section 3 describes —
+verified end-to-end (second boot recovered all pre-reset log
+records). Anyone scripting resets against this repo needs the
+updated load.resc.
 and the two known differences from the v0.1 text (trial-phase artefact
 names, and the `load_firmware()` helper realised as an include file).
 P3 consumes this project only through this contract. Any change to a
@@ -122,8 +153,8 @@ Checkpoint names: `WP_LOG_PRE_COMMIT`, `WP_LOG_POST_COMMIT`,
 - Section 4 (UART markers): **partially live, by design.** The skeleton
   firmware emits, in order: BOOT_START, BOOT_CONFIG, BOOT_JUMP (or
   BOOT_ROLLBACK / BOOT_RECOVERY_UART), APP_START, SENSOR_PROBE_OK/FAIL,
-  SAMPLE_LOOP_START — asserted by `tests/renode/smoke.robot`. Not yet
-  emitted: RTOS_START (arrives with the FreeRTOS pipeline, M2), LOG_READY
+  SAMPLE_LOOP_START — asserted by `tests/renode/smoke.robot`. RTOS_START
+  is emitted since M2 (v0.4); LOG_READY since M3 (v0.5). Not yet emitted:
   (flash_log, M3), IMAGE_CONFIRMED and the OTA_* / FAULT_* markers (M4/M5).
   The bootloader's boot_count is read-and-reported only; increments arrive
   with flash_if (M3/M4) — the bootloader never writes flash today.

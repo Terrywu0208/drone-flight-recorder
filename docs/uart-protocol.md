@@ -20,9 +20,9 @@ Boot / bootloader:
 Application:
 - `[STAGE] APP_START slot=<A|B> version=<x.y.z>`
 - `[STAGE] SENSOR_PROBE_OK id=0x60` / `[STAGE] SENSOR_PROBE_FAIL reason=<nack|bad_id>`
-- `[STAGE] RTOS_START` — scheduler running, tasks created
+- `[STAGE] RTOS_START tasks=4 tick_hz=1000` — scheduler about to start, tasks created (live since M2)
 - `[STAGE] SAMPLE_LOOP_START rate_hz=<n>`
-- `[STAGE] LOG_READY recovered_records=<n> dropped_tail=<n>` — flash_log scan done
+- `[STAGE] LOG_READY gen=<g> recovered=<n> erase_count=<e>` — flash_log scan done (live since M3)
 - `[STAGE] IMAGE_CONFIRMED slot=<A|B>` — new image marked good (clears rollback)
 
 Faults (injected and detected share the name space; `src` distinguishes):

@@ -11,7 +11,7 @@ def main() -> None:
     data = bytearray(open(src, "rb").read())
     off = SLOT_OFF[slot]
     if kind == "body":      # flip one byte inside the image body -> bad_crc
-        data[off + 32 + 0x40] ^= 0xFF
+        data[off + 128 + 0x40] ^= 0xFF   # past header region + vector table: a code byte
     elif kind == "magic":   # break the header magic -> bad_header
         data[off] ^= 0xFF
     elif kind == "crc":     # zero the stored CRC field -> bad_crc

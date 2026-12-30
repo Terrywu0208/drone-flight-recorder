@@ -122,3 +122,13 @@ accuracy is verified on the host against the Bosch-oracle vectors only;
 simulated pressure values in the Renode runs are path-exercise data, not
 measurements, and must never be quoted as pressure readings. The driver
 itself is proven correct by the host vectors (docs/measurements/m1-bme280.md).
+
+## S3 — DMA circular probe: deferred to M4 (decided at the M2 design point, 2026-12-30)
+
+The M2 architecture has no DMA consumer: the sensor is I2C-polled (the
+bus is the bottleneck, not the CPU), the console is transmit-only, and
+the sample path is one 20-byte struct per 20 ms. Probing DMA fidelity
+now would measure a peripheral the design does not use. The first
+plausible consumer is UART OTA reception in M4; the probe (does
+`DMA.STM32DMA` move data for USART2 RX on this platform?) moves to the
+M4 design point. The interrupt+ring baseline is unaffected either way.

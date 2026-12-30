@@ -48,3 +48,11 @@ the full CRC (fast path is a documented tradeoff, see `docs/tradeoffs.md`).
 Sector-rotating append-only log. Each sector carries a sector header
 (generation + erase count); records are self-framing (see `core/record`).
 Wear counters per sector are exported by `tools/log_dump`.
+
+## Image header region (amended in M2)
+
+The 32-byte image header is followed by 96 zero pad bytes, so the
+application vector table sits at slot_base + 128 (`IMAGE_VECTOR_OFFSET`).
+Cortex-M VTOR requires >=128-byte table alignment; at +32 the table base
+is silently re-based to +0. The pad bytes are part of the CRC-covered
+body (image_length includes them).

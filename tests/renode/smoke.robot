@@ -14,4 +14,5 @@ Boot Chain Emits Contract Markers In Order
     Wait For Line On Uart    [STAGE] BOOT_JUMP slot=A    timeout=30
     Wait For Line On Uart    [STAGE] APP_START slot=A version=0.1.0    timeout=30
     Wait For Line On Uart    [STAGE] SENSOR_PROBE_OK id=0x60    timeout=30
+    Wait For Line On Uart    [STAGE] RTOS_START    timeout=30
     Wait For Line On Uart    [STAGE] SAMPLE_LOOP_START rate_hz=50    timeout=30

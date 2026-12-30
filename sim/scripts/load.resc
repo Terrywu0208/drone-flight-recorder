@@ -10,9 +10,21 @@
 #     (monitor) include @sim/scripts/load.resc
 #     (monitor) start
 # Artefact paths are repo-relative (@./build/...); override by editing the
-# two lines below if your build directory differs.
+# lines below if your build directory differs.
+#
+# Reset note (found in M3, 2026-12-30): this Renode build does NOT
+# register a reset macro by itself — a bare `machine Reset` zeroes
+# PC/SP and halts the CPU ("No action for reset - macro ... is not
+# registered"). The `macro reset` below is what makes `machine Reset`
+# behave like a hardware reset here: it re-vectors the CPU to the
+# bootloader entry. Flash contents (a MappedMemory) survive, RAM is
+# not cleared — the firmware must not (and does not) rely on either.
 
 mach create
 machine LoadPlatformDescription @platforms/boards/f7_bme280.repl
+macro reset
+"""
+    sysbus LoadELF @./build/bootloader.elf
+"""
 sysbus LoadELF @./build/bootloader.elf
 sysbus LoadBinary @./build/flash_image.bin 0x08000000
