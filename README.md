@@ -138,10 +138,12 @@ a bricked device.
   cloud runs failed at the Renode install step — the official .deb
   needs `dotnet-runtime-8.0`, which is not in the runner image's
   default apt sources; the workflow now registers the Microsoft
-  package repository before installing the .deb (the docs copy,
+  package repository before installing the .deb, and the runner is
+  pinned to `ubuntu-24.04` because the floating `ubuntu-latest`
+  image (26.04) dropped that runtime again (the docs copy,
   `docs/ci-workflow-proposal.yml`, is kept byte-identical to the
-  live file). The failure was infrastructure, not the firmware or
-  the suites; the fixed run's result is tracked in
+  live file). The failures were infrastructure, not the firmware or
+  the suites; run results are tracked in
   `docs/measurements/b3-signed-ota.md`.
 - Trial gate (continue / buy hardware / schedule): 2027-01-19.
 

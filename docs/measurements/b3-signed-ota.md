@@ -93,11 +93,14 @@ In simulation:
   `dotnet-runtime-8.0`, which the runner's default apt sources do
   not carry. The workflow now registers the Microsoft package
   repository (packages-microsoft-prod.deb) before installing
-  (commit 0b0b108). That failure is runner infrastructure — it says
-  nothing about the firmware or the suites, which never got to
-  run. The fixed run was triggered and its result is pending at
-  the time of writing; when it lands, this line gets updated with
-  the composed-suite outcome either way.
+  (commit 0b0b108). A follow-up patch pinned the runner to
+  `ubuntu-24.04`: the floating `ubuntu-latest` image had moved to
+  26.04, which dropped dotnet-runtime-8.0 again. Both failures are
+  runner infrastructure — they say nothing about the firmware or
+  the suites, which never got to run. The fixed run was triggered
+  and its result is pending at the time of writing; when it lands,
+  this line gets updated with the composed-suite outcome either
+  way.
 
 ## Sizes (cross-built, -O1)
 
