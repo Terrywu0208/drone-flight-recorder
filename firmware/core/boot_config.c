@@ -41,7 +41,6 @@ int boot_config_save(boot_config_state_t *st, const boot_config_t *next)
     boot_config_t out = *next;
     out.magic = CONFIG_MAGIC;
     out.generation = st->generation + 1;
-    out.reserved = 0;
     out.page_crc32 = crc32_ieee((const uint8_t *)&out, 16);
 
     uint32_t addr = k_page_addr[target];

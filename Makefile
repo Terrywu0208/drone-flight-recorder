@@ -20,11 +20,13 @@ BUILD_ID_STR ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo dev)
 
 CFLAGS := -mcpu=cortex-m7 -mthumb -mfpu=fpv5-d16 -mfloat-abi=hard -O1 -g -Wall -Wextra -std=c11 \
           -Ifirmware/include -Ifirmware/bsp -Ifirmware/core \
-          -Ifirmware/drivers/bme280 -Ifirmware/drivers/flash_if -ffunction-sections -fdata-sections
+          -Ifirmware/drivers/bme280 -Ifirmware/drivers/flash_if -Ifirmware/drivers/spi_nor -Ifirmware/third_party/ed25519 -ffunction-sections -fdata-sections
 LDFLAGS := -nostdlib -Wl,--gc-sections
 
-CORE_SRC := firmware/core/ring_buffer.c firmware/core/crc.c firmware/core/record.c firmware/core/health.c firmware/core/jitter.c firmware/core/flash_log.c firmware/core/boot_config.c firmware/core/ota_core.c
-BSP_SRC  := firmware/bsp/console.c firmware/bsp/i2c.c firmware/bsp/string_min.c firmware/bsp/timebase.c firmware/bsp/fault.c
+CORE_SRC := firmware/core/ring_buffer.c firmware/core/crc.c firmware/core/record.c firmware/core/health.c firmware/core/jitter.c firmware/core/flash_log.c firmware/core/boot_config.c firmware/core/ota_core.c firmware/core/sha256.c firmware/core/image_auth.c
+BSP_SRC  := firmware/bsp/console.c firmware/bsp/i2c.c firmware/bsp/spi.c firmware/bsp/string_min.c firmware/bsp/timebase.c firmware/bsp/fault.c
+NOR_SRC  := firmware/drivers/spi_nor/spi_nor.c firmware/drivers/spi_nor/spi_nor_spi.c
+ED25519_SRC := firmware/third_party/ed25519/verify.c firmware/third_party/ed25519/ge.c firmware/third_party/ed25519/fe.c firmware/third_party/ed25519/sc.c firmware/third_party/ed25519/sha512.c
 RTOS_SRC := firmware/third_party/freertos/tasks.c firmware/third_party/freertos/queue.c \
             firmware/third_party/freertos/list.c firmware/third_party/freertos/portable/GCC_ARM_CM7/port.c \
             firmware/third_party/freertos/portable/MemMang/heap_4.c
@@ -44,19 +46,19 @@ $(BUILD):
 	mkdir -p $(BUILD)
 
 $(BUILD)/bootloader.elf: firmware/boot/bootloader.c $(CORE_SRC) firmware/bsp/console.c firmware/drivers/flash_if/flash_if.c $(STARTUP) firmware/linker/bootloader.ld | $(BUILD)
-	$(CC) $(CFLAGS) -DBUILD_ID_STR='"$(BUILD_ID_STR)"' -Ifirmware/drivers/flash_if -T firmware/linker/bootloader.ld $(LDFLAGS) -o $@ firmware/boot/bootloader.c firmware/core/crc.c firmware/core/boot_config.c firmware/core/ota_core.c firmware/drivers/flash_if/flash_if.c firmware/bsp/console.c firmware/bsp/string_min.c $(STARTUP) -lgcc
+	$(CC) $(CFLAGS) -DBUILD_ID_STR='"$(BUILD_ID_STR)"' -Ifirmware/drivers/flash_if -T firmware/linker/bootloader.ld $(LDFLAGS) -o $@ firmware/boot/bootloader.c firmware/core/crc.c firmware/core/boot_config.c firmware/core/ota_core.c firmware/core/sha256.c firmware/core/image_auth.c firmware/drivers/flash_if/flash_if.c firmware/bsp/console.c firmware/bsp/string_min.c $(ED25519_SRC) $(STARTUP) -lgcc
 
-$(BUILD)/app_a.elf: firmware/app/main.c $(CORE_SRC) $(BSP_SRC) $(RTOS_SRC) firmware/app/FreeRTOSConfig.h firmware/drivers/bme280/bme280.c firmware/drivers/bme280/bme280_i2c.c firmware/drivers/flash_if/flash_if.c $(APP_STARTUP) firmware/linker/app_slotA.ld | $(BUILD)
-	$(CC) $(CFLAGS) $(RTOS_INC) -DAPP_SLOT_CHAR="'A'" -T firmware/linker/app_slotA.ld $(LDFLAGS) -o $@ firmware/app/main.c firmware/app/ota_agent.c $(CORE_SRC) $(BSP_SRC) $(RTOS_SRC) firmware/drivers/bme280/bme280.c firmware/drivers/bme280/bme280_i2c.c firmware/drivers/flash_if/flash_if.c $(APP_STARTUP) -lgcc
+$(BUILD)/app_a.elf: firmware/app/main.c $(CORE_SRC) $(BSP_SRC) $(RTOS_SRC) firmware/app/FreeRTOSConfig.h firmware/drivers/bme280/bme280.c firmware/drivers/bme280/bme280_i2c.c firmware/drivers/flash_if/flash_if.c $(NOR_SRC) $(APP_STARTUP) firmware/linker/app_slotA.ld | $(BUILD)
+	$(CC) $(CFLAGS) $(RTOS_INC) -DAPP_SLOT_CHAR="'A'" -T firmware/linker/app_slotA.ld $(LDFLAGS) -o $@ firmware/app/main.c firmware/app/ota_agent.c $(CORE_SRC) $(BSP_SRC) $(RTOS_SRC) firmware/drivers/bme280/bme280.c firmware/drivers/bme280/bme280_i2c.c firmware/drivers/flash_if/flash_if.c $(NOR_SRC) $(ED25519_SRC) $(APP_STARTUP) -lgcc
 
-$(BUILD)/app_b.elf: firmware/app/main.c $(CORE_SRC) $(BSP_SRC) $(RTOS_SRC) firmware/app/FreeRTOSConfig.h firmware/drivers/bme280/bme280.c firmware/drivers/bme280/bme280_i2c.c firmware/drivers/flash_if/flash_if.c $(APP_STARTUP) firmware/linker/app_slotB.ld | $(BUILD)
-	$(CC) $(CFLAGS) $(RTOS_INC) -DAPP_SLOT_CHAR="'B'" -T firmware/linker/app_slotB.ld $(LDFLAGS) -o $@ firmware/app/main.c firmware/app/ota_agent.c $(CORE_SRC) $(BSP_SRC) $(RTOS_SRC) firmware/drivers/bme280/bme280.c firmware/drivers/bme280/bme280_i2c.c firmware/drivers/flash_if/flash_if.c $(APP_STARTUP) -lgcc
+$(BUILD)/app_b.elf: firmware/app/main.c $(CORE_SRC) $(BSP_SRC) $(RTOS_SRC) firmware/app/FreeRTOSConfig.h firmware/drivers/bme280/bme280.c firmware/drivers/bme280/bme280_i2c.c firmware/drivers/flash_if/flash_if.c $(NOR_SRC) $(APP_STARTUP) firmware/linker/app_slotB.ld | $(BUILD)
+	$(CC) $(CFLAGS) $(RTOS_INC) -DAPP_SLOT_CHAR="'B'" -T firmware/linker/app_slotB.ld $(LDFLAGS) -o $@ firmware/app/main.c firmware/app/ota_agent.c $(CORE_SRC) $(BSP_SRC) $(RTOS_SRC) firmware/drivers/bme280/bme280.c firmware/drivers/bme280/bme280_i2c.c firmware/drivers/flash_if/flash_if.c $(NOR_SRC) $(ED25519_SRC) $(APP_STARTUP) -lgcc
 
 $(BUILD)/%.bin: $(BUILD)/%.elf
 	$(OBJCOPY) -O binary $< $@
 
-$(BUILD)/app_b_noconfirm.elf: firmware/app/main.c $(CORE_SRC) $(BSP_SRC) $(RTOS_SRC) firmware/app/FreeRTOSConfig.h firmware/drivers/bme280/bme280.c firmware/drivers/bme280/bme280_i2c.c firmware/drivers/flash_if/flash_if.c $(APP_STARTUP) firmware/linker/app_slotB.ld | $(BUILD)
-	$(CC) $(CFLAGS) $(RTOS_INC) -DAPP_SLOT_CHAR=\"'B'\" -DAPP_NO_CONFIRM -T firmware/linker/app_slotB.ld $(LDFLAGS) -o $@ firmware/app/main.c firmware/app/ota_agent.c $(CORE_SRC) $(BSP_SRC) $(RTOS_SRC) firmware/drivers/bme280/bme280.c firmware/drivers/bme280/bme280_i2c.c firmware/drivers/flash_if/flash_if.c $(APP_STARTUP) -lgcc
+$(BUILD)/app_b_noconfirm.elf: firmware/app/main.c $(CORE_SRC) $(BSP_SRC) $(RTOS_SRC) firmware/app/FreeRTOSConfig.h firmware/drivers/bme280/bme280.c firmware/drivers/bme280/bme280_i2c.c firmware/drivers/flash_if/flash_if.c $(NOR_SRC) $(APP_STARTUP) firmware/linker/app_slotB.ld | $(BUILD)
+	$(CC) $(CFLAGS) $(RTOS_INC) -DAPP_SLOT_CHAR=\"'B'\" -DAPP_NO_CONFIRM -T firmware/linker/app_slotB.ld $(LDFLAGS) -o $@ firmware/app/main.c firmware/app/ota_agent.c $(CORE_SRC) $(BSP_SRC) $(RTOS_SRC) firmware/drivers/bme280/bme280.c firmware/drivers/bme280/bme280_i2c.c firmware/drivers/flash_if/flash_if.c $(NOR_SRC) $(ED25519_SRC) $(APP_STARTUP) -lgcc
 
 $(BUILD)/ota_test_app.elf: tools/ota_test_app/main.c tools/ota_test_app/startup.s tools/ota_test_app/slotb.ld firmware/core/crc.c firmware/core/boot_config.c firmware/drivers/flash_if/flash_if.c firmware/bsp/console.c firmware/bsp/string_min.c | $(BUILD)
 	$(CC) $(CFLAGS) -Ifirmware/drivers/flash_if -T tools/ota_test_app/slotb.ld $(LDFLAGS) -o $@ tools/ota_test_app/main.c tools/ota_test_app/startup.s firmware/core/crc.c firmware/core/boot_config.c firmware/drivers/flash_if/flash_if.c firmware/bsp/console.c firmware/bsp/string_min.c -lgcc
@@ -75,8 +77,8 @@ $(BUILD)/app_a.body.bin: $(BUILD)/app_a.elf
 $(BUILD)/app_b.body.bin: $(BUILD)/app_b.elf
 	$(OBJCOPY) -O binary $< $@
 
-$(BUILD)/app_stall.elf: firmware/app/main.c $(CORE_SRC) $(BSP_SRC) $(RTOS_SRC) firmware/app/FreeRTOSConfig.h firmware/drivers/bme280/bme280.c firmware/drivers/bme280/bme280_i2c.c firmware/drivers/flash_if/flash_if.c $(APP_STARTUP) firmware/linker/app_slotA.ld | $(BUILD)
-	$(CC) $(CFLAGS) $(RTOS_INC) -DAPP_SLOT_CHAR=\"'A'\" -DTEST_STALL_LOGGER -T firmware/linker/app_slotA.ld $(LDFLAGS) -o $@ firmware/app/main.c firmware/app/ota_agent.c $(CORE_SRC) $(BSP_SRC) $(RTOS_SRC) firmware/drivers/bme280/bme280.c firmware/drivers/bme280/bme280_i2c.c firmware/drivers/flash_if/flash_if.c $(APP_STARTUP) -lgcc
+$(BUILD)/app_stall.elf: firmware/app/main.c $(CORE_SRC) $(BSP_SRC) $(RTOS_SRC) firmware/app/FreeRTOSConfig.h firmware/drivers/bme280/bme280.c firmware/drivers/bme280/bme280_i2c.c firmware/drivers/flash_if/flash_if.c $(NOR_SRC) $(APP_STARTUP) firmware/linker/app_slotA.ld | $(BUILD)
+	$(CC) $(CFLAGS) $(RTOS_INC) -DAPP_SLOT_CHAR=\"'A'\" -DTEST_STALL_LOGGER -T firmware/linker/app_slotA.ld $(LDFLAGS) -o $@ firmware/app/main.c firmware/app/ota_agent.c $(CORE_SRC) $(BSP_SRC) $(RTOS_SRC) firmware/drivers/bme280/bme280.c firmware/drivers/bme280/bme280_i2c.c firmware/drivers/flash_if/flash_if.c $(NOR_SRC) $(ED25519_SRC) $(APP_STARTUP) -lgcc
 
 $(BUILD)/app_stall.body.bin: $(BUILD)/app_stall.elf
 	$(OBJCOPY) -O binary $< $@
@@ -96,11 +98,11 @@ $(BUILD)/flash_image_corrupt_a_magic.bin: $(BUILD)/flash_image.bin tools/corrupt
 # ---- host unit tests ---------------------------------------------------------
 HOST_TEST_SRC := tests/host/test_main.c tests/host/test_ring_buffer.c \
                  tests/host/test_crc.c tests/host/test_record.c \
-                 tests/host/test_bme280.c tests/host/test_health_jitter.c tests/host/unity/unity.c \
+                 tests/host/test_bme280.c tests/host/test_health_jitter.c tests/host/test_spi_nor.c tests/host/test_sha256.c tests/host/unity/unity.c \
                  $(CORE_SRC) firmware/drivers/bme280/bme280.c \
-                 tests/host/test_flash.c tests/host/test_boot_config.c tests/host/test_ota.c firmware/drivers/flash_if/flash_if.c
+                 tests/host/test_flash.c tests/host/test_boot_config.c tests/host/test_ota.c firmware/drivers/flash_if/flash_if.c firmware/drivers/spi_nor/spi_nor.c $(ED25519_SRC) firmware/third_party/ed25519/sign.c firmware/third_party/ed25519/keypair.c firmware/third_party/ed25519/seed.c
 $(BUILD)/host_tests: $(HOST_TEST_SRC) | $(BUILD)
-	$(HOSTCC) -std=c11 -Wall -Wextra -Itests/host/unity -Ifirmware/include -Ifirmware/core -Ifirmware/drivers/bme280 -Ifirmware/drivers/flash_if -Ifirmware/core -DFLASH_IF_HOST -o $@ $(HOST_TEST_SRC)
+	$(HOSTCC) -std=c11 -Wall -Wextra -Itests/host/unity -Ifirmware/include -Ifirmware/core -Ifirmware/drivers/bme280 -Ifirmware/drivers/flash_if -Ifirmware/drivers/spi_nor -Ifirmware/third_party/ed25519 -Ifirmware/core -DFLASH_IF_HOST -o $@ $(HOST_TEST_SRC)
 
 test-host: $(BUILD)/host_tests
 	$(PYTHON) tests/host/run_tests.py $(BUILD)/host_tests $(BUILD)/test-results.xml
@@ -137,8 +139,8 @@ RENODE ?= $(dir $(RENODE_TEST))renode
 verify-recovery: $(BUILD)/flash_image.bin sim-install
 	RENODE=$(RENODE) sh sim/scripts/verify_log_recovery.sh
 
-$(BUILD)/log_image_gen: tools/log_image_gen.c firmware/core/flash_log.c firmware/core/boot_config.c firmware/core/ota_core.c firmware/core/record.c firmware/core/crc.c firmware/drivers/flash_if/flash_if.c | $(BUILD)
-	$(HOSTCC) -std=c11 -Wall -Wextra -DFLASH_IF_HOST -Ifirmware/include -Ifirmware/core -Ifirmware/drivers/flash_if -o $@ $^
+$(BUILD)/log_image_gen: tools/log_image_gen.c firmware/core/flash_log.c firmware/core/boot_config.c firmware/core/ota_core.c firmware/core/sha256.c firmware/core/image_auth.c firmware/core/record.c firmware/core/crc.c firmware/drivers/flash_if/flash_if.c $(ED25519_SRC) | $(BUILD)
+	$(HOSTCC) -std=c11 -Wall -Wextra -DFLASH_IF_HOST -Ifirmware/include -Ifirmware/core -Ifirmware/drivers/flash_if -Ifirmware/third_party/ed25519 -o $@ $^
 
 test-image: $(BUILD)/log_image_gen
 	$(BUILD)/log_image_gen $(BUILD)/test_flash_image.bin

@@ -127,6 +127,10 @@ static void handle_end(void)
         console_puts("[STAGE] OTA_VERIFY_FAIL reason=crc\n");
     } else if (rc == OTA_ERR_SIZE) {
         console_puts("[STAGE] OTA_VERIFY_FAIL reason=size\n");
+    } else if (rc == OTA_ERR_SIG) {
+        console_puts("[STAGE] OTA_VERIFY_FAIL reason=signature\n");
+    } else if (rc == OTA_ERR_DOWNGRADE) {
+        console_puts("[STAGE] OTA_VERIFY_FAIL reason=downgrade\n");
     } else {
         print_error("finish", rc);
     }

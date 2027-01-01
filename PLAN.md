@@ -127,6 +127,13 @@ UART console: telemetry out, log_dump out, OTA in (mutually exclusive modes, exp
 - Telemetry framing decision (the open M4 question from section 3): framed text stays. The UART became a text command channel for OTA in M4; a binary MAVLink encoder on the same wire would complicate the line protocol for no measured benefit. The C-side MAVLink encoder — designated first cut — is cut.
 
 **M5 Fault suite + telemetry validation (Feb 15-28, ~20h) — DONE 2026-12-30 (docs/measurements/m5-final-numbers.md, m5-validation.md; docs/fault-injection.md)**
+
+**B3 Expansion — SPI staging + signed OTA (added 2027-01-01 on reviewer feedback: "only I2C/UART protocols" and "CRC is not authentication") — DONE 2027-01-01 (docs/measurements/b3-signed-ota.md; contract v0.7)**
+- S4 spike: SPI NOR model feasibility (Micron_MT25Q on SPI1; the CS wiring finding) — `docs/spikes.md`.
+- bsp/spi + drivers/spi_nor (JEDEC probe, page program, subsector erase), host-tested against a NOR-rules fake.
+- Ed25519-signed images (vendored verify-only orlp/ed25519 + project SHA-256), manifest format in flash_layout.h; anti-rollback min_version in boot_config; layout v2 (bootloader 64 KB, config pages moved).
+- OTA reworked to staged install: staging on the SPI NOR, verify-then-copy; wire protocol unchanged.
+- Negative coverage: tampered (CRC recomputed), wrong-key, unsigned, downgrade — host suite; forged-image boot rejection in simulation; the 50-case power-cut matrix re-run on the signed flow.
 - Full fault-injection suite automated in Robot + host tests (section 4.2).
 - telemetry_monitor: live PX4 SITL (SIH, headless) via pymavlink on 14540 + ULog replay via pyulog from logs.px4.io samples; shared internal record model; anomaly flags (stuck baro/gps via PX4 failure injection on the SITL side; gaps/stuck in replayed logs).
 - Final measurement pass: fill the three closing numbers (section 6) and update resume bullets with real simulated numbers only.

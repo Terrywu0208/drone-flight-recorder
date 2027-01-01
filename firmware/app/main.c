@@ -23,6 +23,9 @@
 #include "flash_log.h"
 #include "boot_config.h"
 #include "ota_agent.h"
+#include "ota_core.h"
+#include "spi.h"
+#include "spi_nor.h"
 #include "jitter.h"
 #include "flash_layout.h"
 
@@ -76,12 +79,60 @@ static void confirm_if_pending(void)
     n.pending_slot = CONFIG_PENDING_NONE;
     n.boot_count = 0;
     n.flags = 0;
+    /* Confirming an image also raises the anti-rollback floor to its
+     * version: from now on, older images are refused (B3). */
+    const image_header_t *h =
+        (const image_header_t *)(my_slot ? SLOT_B_ADDR : SLOT_A_ADDR);
+    if (h->magic == IMAGE_MAGIC && h->version > n.min_version)
+        n.min_version = h->version;
     if (boot_config_save(&st, &n) == 0) {
         console_puts("[STAGE] IMAGE_CONFIRMED slot=");
         console_putc(APP_SLOT_CHAR);
         console_puts("\n");
     }
 #endif
+}
+
+/* ---- OTA staging on the SPI NOR flash (B3) ---- */
+static spi_nor_t s_nor;
+
+static int stage_erase(void *ctx, uint32_t addr, uint32_t len)
+{
+    spi_nor_t *dev = (spi_nor_t *)ctx;
+    uint32_t end = addr + len;
+    for (uint32_t a = addr & ~(SPI_NOR_SUBSECTOR_SIZE - 1); a < end;
+         a += SPI_NOR_SUBSECTOR_SIZE)
+        if (spi_nor_erase_subsector(dev, a) != SPI_NOR_OK) return -1;
+    return 0;
+}
+
+static int stage_program(void *ctx, uint32_t addr, const uint8_t *data, uint32_t len)
+{
+    return spi_nor_program((spi_nor_t *)ctx, addr, data, len) == SPI_NOR_OK ? 0 : -1;
+}
+
+static int stage_read(void *ctx, uint32_t addr, uint8_t *buf, uint32_t len)
+{
+    return spi_nor_read((spi_nor_t *)ctx, addr, buf, len) == SPI_NOR_OK ? 0 : -1;
+}
+
+static void setup_ota_stage(void)
+{
+    spi_init();
+    spi_nor_bus_t bus = spi_nor_bus_spi();
+    if (spi_nor_init(&s_nor, &bus) != SPI_NOR_OK) {
+        console_puts("[STAGE] STAGE_FAIL reason=nor_probe\n");
+        return;
+    }
+    ota_stage_t stage = { &s_nor, stage_erase, stage_program, stage_read };
+    ota_core_bind_stage(&stage);
+    console_puts("[STAGE] STAGE_READY jedec=");
+    console_hex(s_nor.jedec[0], 2);
+    console_hex(s_nor.jedec[1], 2);
+    console_hex(s_nor.jedec[2], 2);
+    console_puts(" capacity=");
+    console_u32(s_nor.capacity);
+    console_puts("\n");
 }
 
 static void marker_hook(const char *name, uint32_t done, uint32_t total)
@@ -292,6 +343,7 @@ int main(void)
         bme280_reading_t first;
         if (bme280_read(&s_dev, &first) == BME280_OK) confirm_if_pending();
     }
+    setup_ota_stage();
     ota_agent_init();
     console_puts("[STAGE] RTOS_START tasks=5 tick_hz=1000\n");
     xTaskCreate(sensor_task, "sensor", 512, NULL, 3, &s_h_sensor);

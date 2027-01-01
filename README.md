@@ -29,14 +29,18 @@ See the honesty box below for exactly what that does and does not prove.
                     │             never silent)       │           commit-last)   dedicated sectors)
               health_task ── watches for freeze / bus faults, logs fault records
                     │
- UART ── telemetry out · log dump out · OTA image in ──► ota_agent ──► inactive slot
- Bootloader: verifies slot header + CRC32 at every boot; an unconfirmed image
- gets 3 boots, then automatic rollback to the previous slot.
+ UART ── telemetry out · log dump out · OTA image in ──► ota_agent ──► SPI NOR staging
+                                                                          │ (CRC + Ed25519
+                                                                          ▼  verified)
+ Bootloader: verifies slot header + CRC32 + Ed25519 signature    target slot
+ at every boot; an unconfirmed image gets 3 boots, then automatic
+ rollback to the previous slot.
 ```
 
 Modules (one responsibility each, details in `docs/modules/`):
-`bsp` · `drivers/bme280` · `drivers/flash_if` · `core/ring_buffer` · `core/record` ·
-`core/flash_log` · `core/health` · `boot/bootloader` · `boot/ota_agent` · `app` (FreeRTOS wiring)
+`bsp` (incl. `spi`) · `drivers/bme280` · `drivers/flash_if` · `drivers/spi_nor` ·
+`core/ring_buffer` · `core/record` · `core/flash_log` · `core/health` ·
+`core/sha256` · `core/image_auth` · `boot/bootloader` · `boot/ota_agent` · `app` (FreeRTOS wiring)
 
 ## How to run the demo
 
@@ -120,9 +124,16 @@ a bricked device.
   bricks. Done.
 - M5 — full fault suite (`make faults`), telemetry rules validated
   against real PX4 flight logs, final numbers measured and recorded.
-  Done — the simulation phase is complete; what remains is the
-  2027-01-19 hardware decision.
-- M5 — full fault suite + telemetry validation + final numbers: next.
+  Done — the simulation phase is complete.
+- B3 (2027-01-01) — expansion closing the two review gaps: an SPI
+  NOR flash joined the design as the OTA staging device (driver
+  written from the datasheet command set, JEDEC-probed in
+  simulation), and OTA is now signed — Ed25519 verification in the
+  bootloader and the installer, anti-rollback version floor,
+  forged/downgrade images rejected in host tests and in simulation.
+  Numbers: `docs/measurements/b3-signed-ota.md`. Note the signing
+  key in this repo is a public test fixture (see the honesty box in
+  docs/tradeoffs.md).
 - Trial gate (continue / buy hardware / schedule): 2027-01-19.
 
 ## Licence

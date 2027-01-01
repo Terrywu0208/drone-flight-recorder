@@ -128,7 +128,7 @@ int flash_log_init(void)
             if (p + 16 <= LOG_SIZE && read_at(p, b, 16) == 0) {
                 int all_ff = 1;
                 for (int i = 0; i < 16; i++) if (b[i] != 0xFF) { all_ff = 0; break; }
-                if (all_ff && tail_erased(p)) { found = 0; off = p; last_end = p; break; }
+                if (all_ff && tail_erased(p)) { found = 0; last_end = p; break; }
             }
         }
         if (!found) break;

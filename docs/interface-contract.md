@@ -1,6 +1,6 @@
 # Interface contract with P3 (HIL/CI test farm)
 
-Version 0.6 — 2026-12-30. v0.1 2026-12-28, in response to P3's interface
+Version 0.7 — 2027-01-01. v0.6 — 2026-12-30. v0.1 2026-12-28, in response to P3's interface
 requirements list. v0.2 changes sections 5 and 7 only: target platform moved
 STM32F407 → STM32F746 after spike S1 (flash addresses changed accordingly;
 BME280 platform info is now a live conclusion, not provisional).
@@ -62,6 +62,34 @@ this repo's tests/renode/ota.robot + ota_lib.py show the working
 pattern. This is a harness property, not firmware behaviour.
 and the two known differences from the v0.1 text (trial-phase artefact
 names, and the `load_firmware()` helper realised as an include file).
+v0.7 (2027-01-01): B3 expansion — SPI NOR staging + signed OTA.
+(1) **Flash layout v2**: the bootloader region is now sectors 0–1
+(64 KB, 0x08000000–0x0800FFFF); the config pages moved to sector 2
+(A, 0x08010000) and sector 3 (B, 0x08018000). Slots and the log
+region are unchanged. Anything that pokes config pages by address
+must use the new addresses (firmware/include/flash_layout.h is the
+source of truth, as always). (2) **Signed images**: the image body
+now starts with a 64-byte Ed25519 signature (body[64..] is the
+authenticated region; layout in flash_layout.h). pack_image.py signs
+every image with the project's public TEST key (tools/test_keys/ —
+a deliberate public fixture, see its warning). The bootloader
+verifies CRC + signature + the anti-rollback floor before jumping;
+`BOOT_ROLLBACK` gains reasons `bad_signature` and `downgrade`;
+`BOOT_CONFIG` gains a `min_version=<packed>` field. Corruption
+fixtures that flip body bytes still land past slot+128 as before —
+they now fail CRC first, so expected reasons for bit-flip fixtures
+are unchanged. (3) **OTA is staged**: transfers land in the SPI NOR
+staging area and are copied to the target slot only after CRC and
+signature verification pass; the wire protocol is unchanged
+(OTA_BEGIN / D<hex> / OTA_END — the signature travels inside the
+body). New progress markers WP_OTA_PRE_VERIFY, WP_OTA_PRE_COPY,
+WP_OTA_POST_COPY; `OTA_VERIFY_FAIL` gains reasons `signature` and
+`downgrade`. The app emits `[STAGE] STAGE_READY jedec=<6 hex>
+capacity=<n>` (or STAGE_FAIL) after LOG_READY. (4) **Platform**:
+sim/platforms/f7_bme280.repl now also carries the SPI flash
+(Micron_MT25Q on SPI1, 1 MiB) with PA4 wired to its chip-select
+input (`gpioPortA: 4 -> spiFlash@0` — the wiring is load-bearing,
+see docs/spikes.md S4); reinstall with `make sim-install`.
 P3 consumes this project only through this contract. Any change to a
 "confirmed" item is announced to P3 via the central chat before it lands.
 
@@ -117,14 +145,16 @@ P1's stage list, progress markers (section 6) and test sentinels
 `docs/uart-protocol.md`, which is the shared-contract document: P3 codes
 against it, P1 does not change marker names without telling P3 first.
 
-## 5. Flash layout (CONFIRMED, documented; updated 2026-12-29 for STM32F746)
+## 5. Flash layout (CONFIRMED, documented; updated 2026-12-29 for STM32F746; v2 in v0.7)
 `docs/flash-layout.md` — concrete STM32F746 sector addresses for bootloader,
 config A/B, slot A, slot B, reserved sector, and the log region, plus the
-config-page format and image-header format. Summary: bootloader 32 KB @
-0x08000000 (sector 0); config A/B 32 KB each (sectors 1/2); slot A sectors
+config-page format and image-header format. Summary (layout v2, B3):
+bootloader 64 KB @ 0x08000000 (sectors 0–1); config A/B 32 KB each
+(sectors 2/3 @ 0x08010000 / 0x08018000); slot A sectors
 4–5 @ 0x08020000 (384 KB physical), slot B sector 6 @ 0x08080000 (256 KB),
 usable image size capped at 256 KB; log region 256 KB @ 0x080C0000
-(sector 7).
+(sector 7). The image body carries a 64-byte Ed25519 signature at its
+start (v0.7 item 2).
 
 ## 6. Write-progress markers for cut-point alignment (CONFIRMED, new)
 Two channels, same names:

@@ -9,6 +9,8 @@ void suite_health_jitter(void);
 void suite_flash(void);
 void suite_boot_config(void);
 void suite_ota(void);
+void suite_spi_nor(void);
+void suite_sha256(void);
 
 void setUp(void) {}
 void tearDown(void) {}
@@ -24,5 +26,7 @@ int main(void)
     suite_flash();
     suite_boot_config();
     suite_ota();
+    suite_spi_nor();
+    suite_sha256();
     return UNITY_END();
 }

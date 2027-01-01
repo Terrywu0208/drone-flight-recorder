@@ -152,3 +152,62 @@ not adopted; the interrupt+ring baseline stands. This closes S3 as
 "would DMA help the real consumer?", and the consumer's measured
 bottleneck answers it. If a future milestone moves OTA to a
 hardware-paced transport, the probe question reopens.
+
+## S4 — SPI NOR flash on the F746 platform (2027-01-01, B3): works, via the chip-select wiring
+
+Question: does Renode 1.16.1 have a usable SPI NOR flash model for the
+STM32F746, so the project can add an SPI protocol and an OTA staging
+device?
+
+What the tree offers: the F746 CPU description already carries
+`spi1/2/3: SPI.STM32SPI`, and `SPI.Micron_MT25Q` (a thin subclass of
+`SPI.GenericSpiFlash`) takes a `Memory.MappedMemory` as backing store.
+First probe (register-level SPI1 master, software CS on PA4) read a
+perfect JEDEC ID — 20 BB 14 — and then nothing else worked: status
+reads returned 0x00, page program never landed, reads returned
+0x00. The flash model's own log said why, once enabled:
+"Trying to read beyond the length of the device ID table", dozens of
+times — the model never left its first command's state.
+
+Root cause, from the model sources (renode-infrastructure at the
+v1.16.1 submodule commit): `GenericSpiFlash` is a byte-stream state
+machine that returns to command-recognition only from
+`FinishTransmission()`. The `STM32SPI` host model **never calls it**
+— its data-register write goes straight to `Transmit()`. The one
+input that finishes a transmission is the flash's chip-select GPIO
+input (`OnGPIO(0, true)` → `FinishTransmission()`), and nothing
+connects it unless the platform description wires it. An early
+apparent success with SPE toggling at CS boundaries was a fluke of
+the unwired state machine (bytes were being consumed as ID-table
+reads that happened to look like status 0x00); it did not reproduce
+through the production driver and is not the mechanism.
+
+Fix (the intended construction, and what real board wiring means in
+a platform description):
+
+```
+gpioPortA:
+    4 -> spiFlash@0
+```
+
+PA4 — the same pin the firmware drives as software chip select —
+now drives the model's chip-select input, so the model frames one
+command per CS window exactly like the real chip. With the wiring,
+the production driver stack (`bsp/spi.c` + `drivers/spi_nor`)
+passes, in simulation: JEDEC probe (capacity 1 MiB from the ID),
+subsector erase with correct block isolation, a 300-byte program
+split across a 256-byte page boundary, and read-back verification.
+
+Model fidelity notes (from the same source read): the status
+register's write-in-progress bit is hard-wired to 0 (writes are
+instantaneous; the write-enable latch bit is real and program/erase
+are genuinely gated on it); fresh backing memory reads 0xFF; page
+program applies AND semantics with in-page address wrap, which the
+host fake reproduces so the driver's page splitting is tested on
+both sides.
+
+Decision: SPI NOR is adopted as the OTA staging device (B3):
+transfers land in external flash first and reach an internal slot
+only after CRC and signature verification pass. The flight log stays
+on internal flash — its design was proven in M3 and gains nothing
+from a move; staging is the role that serves the update axis.

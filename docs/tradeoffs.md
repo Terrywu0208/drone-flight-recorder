@@ -21,15 +21,53 @@ flash (another part, another failure domain). Verdict: single
 sector for v1; the generation/erase counters exist precisely so the
 wear is observable, and (a) is the known upgrade path.
 
-## CRC, not signatures
+## CRC, not signatures — SUPERSEDED by B3 (2027-01-01)
 
-Image and record integrity is CRC32/CRC16. That detects corruption
-(bit flips, torn writes) with certainty adequate for the threat
-model — a drone that must not boot a damaged image. It does not
-authenticate: anyone with UART access can push a valid-CRC image.
-A production design signs images (the header has a reserved field
-for it) and this project says so in its module docs instead of
-pretending CRC is security.
+As of M5 this section said: integrity is CRC32/CRC16, which detects
+corruption but does not authenticate — anyone can recompute a CRC
+over a tampered image. B3 closed exactly that gap: images are now
+Ed25519-signed (core/image_auth) and the bootloader verifies the
+signature on every boot; CRC32 remains as the corruption check
+underneath. Log records stay CRC16 — they are the device's own
+data, not code from an untrusted channel, and the threat model for
+them is corruption, not forgery. The sections below were added with
+B3.
+
+## Signed with a public test key
+
+The repository signs images with a deliberately public TEST keypair
+(tools/test_keys/, seed derivable from a constant string). That
+makes every test and CI run able to produce verifiable images, and
+it means the signatures in this repo authenticate nothing in the
+real world — they prove the verification path, not a deployment.
+Production injects a real private key at build/manufacturing time;
+the device side (public key in firmware/include/sig_pubkey.h) is
+structured for exactly that substitution. This is disclosed
+wherever the key appears.
+
+## OTA staging on external SPI flash
+
+Received images land in an SPI NOR staging area and are copied to
+the boot slot only after CRC + signature verification pass, so
+unverified bytes never occupy a bootable slot and a failed or
+interrupted transfer leaves internal flash untouched. The cost is
+a second flash device and a copy step; the copy's power-cut safety
+comes free from the existing rule that a slot without a valid
+header never boots. Log storage stays on internal flash: the M3
+design (sector isolation, two-phase commit, measured recovery) is
+proven there, and moving it would re-open M3 for no gain — the
+staging need is about untrusted bytes, which log records are not.
+
+## Bootloader grew to 64 KB
+
+The Ed25519 verifier (vendored ref10-style code, precomputed tables
+included) brought the bootloader to 25.4 KB of text. Layout v2
+gives it sectors 0–1 (64 KB) — over 2.5x headroom — rather than
+squeezing into the old 32 KB sector at 79% occupancy, which is how
+bootloaders get stuck unable to take a crypto fix later. A smaller
+table-free verifier would have fit more cheaply but is a less
+standard, less reviewed implementation; for signature verification
+the boring choice wins.
 
 ## Polled I2C and polled UART, no DMA, no interrupts for data
 

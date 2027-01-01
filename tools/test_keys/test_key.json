@@ -1,0 +1,5 @@
+{
+  "warning": "TEST FIXTURE ONLY. This keypair is public by design (its seed is derivable from a constant string) so that CI and tests can sign images. Never ship a product trusting this key.",
+  "seed_hex": "8dd4fba145f259ee34d1829ab850e4cff8691f6c8b55ee3f718f2dba7dadc256",
+  "public_key_hex": "74c02ba6825218699a11e83d7aea25fdef7c1ce2931339a0948f12d648ebd583"
+}

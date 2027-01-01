@@ -1,3 +1,12 @@
 using "platforms/cpus/stm32f746_nosd.repl"
 
 bme280: I2C.BME280 @ i2c1 0x76
+
+spiFlashMemory: Memory.MappedMemory
+    size: 0x100000
+
+spiFlash: SPI.Micron_MT25Q @ spi1
+    underlyingMemory: spiFlashMemory
+
+gpioPortA:
+    4 -> spiFlash@0

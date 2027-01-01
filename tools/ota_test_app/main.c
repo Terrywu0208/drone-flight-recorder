@@ -21,6 +21,9 @@ int main(void)
         n.pending_slot = CONFIG_PENDING_NONE;
         n.boot_count = 0;
         n.flags = 0;
+        const image_header_t *h = (const image_header_t *)SLOT_B_ADDR;
+        if (h->magic == IMAGE_MAGIC && h->version > n.min_version)
+            n.min_version = h->version;   /* mirror the real confirm */
         if (boot_config_save(&st, &n) == 0)
             console_puts("[STAGE] IMAGE_CONFIRMED slot=B\n");
     }

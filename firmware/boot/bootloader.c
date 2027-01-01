@@ -5,7 +5,8 @@
  *   slot (promote if confirmed, count the attempt, or roll back after
  *   BOOT_TRIES_MAX unconfirmed boots — each outcome persisted to the
  *   other config page BEFORE jumping) -> BOOT_CONFIG -> validate the
- *   target image (header + CRC32) -> BOOT_JUMP, or BOOT_ROLLBACK /
+ *   target image (header + CRC32 + Ed25519 signature + anti-rollback
+ *   version floor) -> BOOT_JUMP, or BOOT_ROLLBACK /
  *   BOOT_RECOVERY_UART when validation fails.
  *
  * The bootloader writes flash only through boot_config (M4): config
@@ -21,6 +22,8 @@
 #include "flash_layout.h"
 #include "boot_config.h"
 #include "flash_if.h"
+#include "image_auth.h"
+#include "sig_pubkey.h"
 
 #ifndef BUILD_ID_STR
 #define BUILD_ID_STR "dev"
@@ -29,10 +32,13 @@
 static uint32_t slot_base(int slot) { return slot == 0 ? SLOT_A_ADDR : SLOT_B_ADDR; }
 static char slot_char(int slot) { return slot == 0 ? 'A' : 'B'; }
 
-/* Returns 0 when the image is valid, 1 for a bad header (magic/length),
- * 2 for a body CRC mismatch — the distinction feeds the BOOT_ROLLBACK
- * reason field. */
-static int image_check(int slot)
+/* Returns 0 when the image may boot. Failure classes feed the
+ * BOOT_ROLLBACK reason field: 1 bad header (magic/length), 2 body
+ * CRC mismatch (corruption), 4 version below the anti-rollback
+ * floor, 3 signature mismatch (forgery — checked last because it is
+ * the expensive one, and after the floor so a downgraded but validly
+ * signed image reports the real reason). */
+static int image_check(int slot, uint32_t min_version)
 {
     const image_header_t *h = (const image_header_t *)slot_base(slot);
     if (h->magic != IMAGE_MAGIC) return 1;
@@ -40,7 +46,21 @@ static int image_check(int slot)
         return 1;
     const uint8_t *body = (const uint8_t *)h + IMAGE_HEADER_SIZE;
     if (crc32_ieee(body, h->image_length) != h->image_crc32) return 2;
+    if (h->version < min_version) return 4;
+    if (image_auth_verify(body, h->image_length, h->version, SIG_PUBKEY) != IMAGE_AUTH_OK)
+        return 3;
     return 0;
+}
+
+static const char *check_reason(int check)
+{
+    switch (check) {
+    case 1: return "bad_header";
+    case 2: return "bad_crc";
+    case 3: return "bad_signature";
+    case 4: return "downgrade";
+    default: return "invalid";
+    }
 }
 
 static void announce_config(const boot_config_t *c, uint32_t generation)
@@ -54,6 +74,8 @@ static void announce_config(const boot_config_t *c, uint32_t generation)
     else console_putc(slot_char(c->pending_slot));
     console_puts(" boot_count=");
     console_u32(c->boot_count);
+    console_puts(" min_version=");
+    console_u32(c->min_version);
     console_puts("\n");
 }
 
@@ -138,11 +160,11 @@ int main(void)
      * another name. If the failed target was the pending image, the
      * pending flag is cleared persistently so the corrupt image is
      * not retried on every boot. */
-    int check = image_check(target);
+    int check = image_check(target, cfg->min_version);
     if (check != 0) {
         int other = 1 - target;
-        if (image_check(other) == 0) {
-            emit_rollback(target, other, check == 1 ? "bad_header" : "bad_crc");
+        if (image_check(other, cfg->min_version) == 0) {
+            emit_rollback(target, other, check_reason(check));
             if (target == cfg->pending_slot) {
                 boot_config_t n = *cfg;
                 n.pending_slot = CONFIG_PENDING_NONE;

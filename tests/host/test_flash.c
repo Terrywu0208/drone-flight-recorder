@@ -74,7 +74,7 @@ static void test_append_scan_roundtrip(void)
     }
     TEST_ASSERT_EQUAL(0, flash_log_init());   /* simulated reboot */
     TEST_ASSERT_EQUAL(3, flash_log_info()->valid_records);
-    uint32_t seqs[4];
+    uint32_t seqs[4] = { 0 };  /* zero-init: analyzer cannot prove drain fills it */
     TEST_ASSERT_EQUAL(3, drain_seqs(seqs, 4));
     TEST_ASSERT_EQUAL(0, seqs[0]);
     TEST_ASSERT_EQUAL(2, seqs[2]);
@@ -92,7 +92,7 @@ static void test_torn_body_record_absent_log_intact(void)
     TEST_ASSERT_TRUE(flash_log_info()->recovered_dirty);
     TEST_ASSERT_EQUAL(2, flash_log_info()->valid_records);
     TEST_ASSERT_EQUAL(0, flash_log_append(&r3));   /* logging continues past the residue */
-    uint32_t seqs[4];
+    uint32_t seqs[4] = { 0 };  /* zero-init: analyzer cannot prove drain fills it */
     TEST_ASSERT_EQUAL(3, drain_seqs(seqs, 4));
     TEST_ASSERT_EQUAL(3, seqs[2]);             /* seq 2 is absent, 3 is present */
 }
@@ -136,7 +136,7 @@ static void test_header_corruption_recycles(void)
     TEST_ASSERT_EQUAL(1, flash_log_info()->generation);
     record_t r1 = mk(1, 12);
     TEST_ASSERT_EQUAL(0, flash_log_append(&r1));
-    uint32_t seqs[2];
+    uint32_t seqs[2] = { 0 };  /* zero-init: analyzer cannot prove drain fills it */
     TEST_ASSERT_EQUAL(1, drain_seqs(seqs, 2));
     TEST_ASSERT_EQUAL(1, seqs[0]);
 }

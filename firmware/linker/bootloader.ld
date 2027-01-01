@@ -2,7 +2,7 @@
 ENTRY(Reset_Handler)
 _estack = 0x20010000;            /* top of DTCM (64 KB @ 0x20000000) */
 MEMORY {
-    FLASH (rx)  : ORIGIN = 0x08000000, LENGTH = 32K
+    FLASH (rx)  : ORIGIN = 0x08000000, LENGTH = 64K
     RAM   (rwx) : ORIGIN = 0x20000000, LENGTH = 64K
 }
 SECTIONS {
