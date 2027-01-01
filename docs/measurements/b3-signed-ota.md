@@ -81,13 +81,23 @@ In simulation:
   ran ~25 minutes in this sandbox without completing its single
   char-paced test and was stopped to free the CPU for the recovery
   diagnosis above; no composed PASS record exists yet — the same
-  status M4/M5 closed with, the suite re-runs under `make ci`
-  including GitHub CI. Every step of the staged flow is
+  status M4/M5 closed with. Every step of the staged flow is
   independently evidenced (host matrix, verify_boot_flow, the
   forged-image run, STAGE_READY in the production boot); the one
   step not yet observed end-to-end in simulation is the app-side
   staged transfer completing (OTA_VERIFY_OK from the staged path),
   and this document does not claim it.
+- CI status (2027-01-01): `.github/workflows/ci.yml` went live
+  today. The first two cloud runs (53110919451, 53113202736) failed
+  at the "Install Renode 1.16.1" step: the .deb depends on
+  `dotnet-runtime-8.0`, which the runner's default apt sources do
+  not carry. The workflow now registers the Microsoft package
+  repository (packages-microsoft-prod.deb) before installing
+  (commit 0b0b108). That failure is runner infrastructure — it says
+  nothing about the firmware or the suites, which never got to
+  run. The fixed run was triggered and its result is pending at
+  the time of writing; when it lands, this line gets updated with
+  the composed-suite outcome either way.
 
 ## Sizes (cross-built, -O1)
 

@@ -134,6 +134,15 @@ a bricked device.
   Numbers: `docs/measurements/b3-signed-ota.md`. Note the signing
   key in this repo is a public test fixture (see the honesty box in
   docs/tradeoffs.md).
+- CI (2027-01-01): `.github/workflows/ci.yml` is live. Its first two
+  cloud runs failed at the Renode install step — the official .deb
+  needs `dotnet-runtime-8.0`, which is not in the runner image's
+  default apt sources; the workflow now registers the Microsoft
+  package repository before installing the .deb (the docs copy,
+  `docs/ci-workflow-proposal.yml`, is kept byte-identical to the
+  live file). The failure was infrastructure, not the firmware or
+  the suites; the fixed run's result is tracked in
+  `docs/measurements/b3-signed-ota.md`.
 - Trial gate (continue / buy hardware / schedule): 2027-01-19.
 
 ## Licence
